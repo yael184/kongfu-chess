@@ -1,6 +1,6 @@
 """End-to-end render of the OpenCV surface, headless (no window, no waitKey).
 
-Exercises the real assets and the real wiring: parse the standard board, build the BoardView through
+Exercises the real assets and the real wiring: parse the standard board, build the BoardScene through
 the composition root, and draw actual frames. Asserts the frame geometry and that a move in flight
 is reported as a gliding motion — the renderer path a window would show.
 """

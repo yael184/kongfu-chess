@@ -3,7 +3,7 @@
 
 Each iteration it measures real elapsed time, advances the engine by that much (so arrivals,
 collisions, cooldowns and the victory condition happen), lets the optional settlement detector turn
-the new snapshot into events, renders the state through the injected BoardView, and turns the
+the new snapshot into events, renders the state through the injected BoardScene, and turns the
 surface's input events into engine commands via the injected Controller. It decides no chess and
 maps no pixels itself — the Renderer scales window coordinates, the Controller owns selection, and
 the engine owns the rules.

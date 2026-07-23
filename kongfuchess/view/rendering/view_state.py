@@ -4,7 +4,7 @@ The view reads several independent facts each tick — the board, what is in fli
 down, what the user selected and where it may go — and they arrive from different places (the
 snapshot, the arbiter's render windows, the controller). Passing them as one frozen value keeps the
 renderers' signatures stable: a new kind of overlay adds a field here instead of another positional
-argument threaded through GameLoop, BoardView and every fake in the tests.
+argument threaded through GameLoop, BoardScene and every fake in the tests.
 
 It is plain data with no behaviour and no chess: `targets` is whatever the rules answered, and
 `rests` are timing views the arbiter already sampled.

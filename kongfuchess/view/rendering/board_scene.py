@@ -1,5 +1,5 @@
-# view/rendering/board_view.py
-"""BoardView — a thin coordinator, not a god object (final_plan §7.2a).
+# view/rendering/board_scene.py
+"""BoardScene — a thin coordinator, not a god object (final_plan §7.2a).
 
 It draws nothing itself: it holds three focused collaborators and calls them in order each frame —
 BoardRenderer for the background, PieceRenderer for the pieces, OverlayRenderer for everything else.
@@ -10,7 +10,7 @@ through this signature (see view/rendering/view_state.py).
 """
 
 
-class BoardView:
+class BoardScene:
     def __init__(self, board_renderer, piece_renderer, overlay_renderer, panel_renderer=None):
         self._board = board_renderer
         self._pieces = piece_renderer

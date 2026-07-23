@@ -1,6 +1,6 @@
-"""BoardView is a coordinator: it draws nothing itself, only delegates to its three renderers in
+"""BoardScene is a coordinator: it draws nothing itself, only delegates to its three renderers in
 order. Fakes stand in for all three, so this runs with no window and no assets."""
-from kongfuchess.view.rendering.board_view import BoardView
+from kongfuchess.view.rendering.board_scene import BoardScene
 from kongfuchess.view.rendering.view_state import ViewState
 
 
@@ -39,9 +39,9 @@ class FakeSnapshot:
 
 def test_render_delegates_to_all_three_and_returns_the_board_frame():
     board, pieces, overlay = FakeBoardRenderer(), FakePieceRenderer(), FakeOverlayRenderer()
-    view = BoardView(board, pieces, overlay)
+    scene = BoardScene(board, pieces, overlay)
 
-    frame = view.render(ViewState(snapshot=FakeSnapshot()), dt_ms=16)
+    frame = scene.render(ViewState(snapshot=FakeSnapshot()), dt_ms=16)
 
     assert frame == "FRAME"
     assert (board.calls, pieces.calls, overlay.calls) == (1, 1, 1)

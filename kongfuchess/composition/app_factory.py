@@ -34,7 +34,7 @@ from kongfuchess.view.events.settlement_detector import SettlementDetector
 from kongfuchess.view.game_loop import GameLoop
 from kongfuchess.view.img import Img
 from kongfuchess.view.rendering.board_renderer import BoardRenderer
-from kongfuchess.view.rendering.board_view import BoardView
+from kongfuchess.view.rendering.board_scene import BoardScene
 from kongfuchess.view.rendering.cv2_renderer import Cv2Renderer
 from kongfuchess.view.rendering.move_feedback import MoveFeedback
 from kongfuchess.view.rendering.overlay_renderer import OverlayRenderer
@@ -148,11 +148,11 @@ def build_state_folders(cfg):
     }
 
 
-def build_board_view(cfg, panel_renderer=None) -> BoardView:
+def build_board_view(cfg, panel_renderer=None) -> BoardScene:
     """The frame coordinator: background + animated piece sprites + overlays (+ optional panel)."""
     assets = cfg.assets
     library = SpriteLibrary(build_piece_folders(cfg), cfg.cell_size, image_loader=Img)
-    return BoardView(
+    return BoardScene(
         BoardRenderer(assets.board_image, cfg.cell_size, assets.board_image_cells),
         PieceRenderer(library, cfg.cell_size, build_state_folders(cfg)),
         OverlayRenderer(cfg.cell_size),

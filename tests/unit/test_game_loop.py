@@ -49,7 +49,7 @@ class FakeController:
         pass
 
 
-class RecordingBoardView:
+class RecordingBoardScene:
     def __init__(self):
         self.states = []
 
@@ -75,17 +75,17 @@ class ScriptedRenderer:
 
 
 def _run(outcome):
-    board_view = RecordingBoardView()
+    board_scene = RecordingBoardScene()
     loop = GameLoop(
         FakeEngine(),
         FakeController(outcome),
-        board_view,
+        board_scene,
         ScriptedRenderer([[InputEvent(CLICK, 150, 150)], [InputEvent(QUIT)]]),
         move_feedback=MoveFeedback(500),
         clock=lambda: 0.0,          # no wall time elapses: isolates the flash from ageing
     )
     loop.run()
-    return board_view.states
+    return board_scene.states
 
 
 def test_a_rejected_click_flashes_the_target_on_the_next_frame():

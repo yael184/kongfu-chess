@@ -1,7 +1,7 @@
 # view/rendering/overlay_renderer.py
 """Draws everything that is neither the board nor a piece (final_plan §7.2a): the selection
 highlight, the legal-move targets, the cooldown countdown and the game-over banner. Keeping this a
-separate collaborator is what stops BoardView from accumulating ad-hoc drawing.
+separate collaborator is what stops BoardScene from accumulating ad-hoc drawing.
 
 It decides nothing it draws. Which cells are legal targets is the rules' answer, and how much of a
 cooldown is left is the arbiter's — both arrive already computed on the ViewState.
