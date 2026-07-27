@@ -1,3 +1,4 @@
 sphinx
 sphinx-rtd-theme
 opencv-python
+websockets>=12

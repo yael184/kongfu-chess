@@ -59,6 +59,31 @@ class AssetsConfig:
 
 
 @dataclass(frozen=True)
+class NetworkConfig:
+    """The client/server transport settings for the networked surface.
+
+    All injected — no layer but composition reads config, so the server and client are handed these
+    values. The protocol *version* is not here: it is a code-level contract constant that lives in
+    protocol/version.py (a single source of truth), not a per-deployment tunable.
+    """
+    host: str
+    port: int
+    ws_url: str
+    max_message_size: int
+    tick_interval_ms: int
+    command_ack_timeout_ms: int
+    connect_timeout_ms: int
+
+
+@dataclass(frozen=True)
+class LoggingConfig:
+    """Where and how loudly each process logs. The spec requires logs on both server and client, so
+    each side writes to its own file under `directory` (resolved from the process's working dir)."""
+    level: str
+    directory: str
+
+
+@dataclass(frozen=True)
 class GameConfig:
     """The game's tunables, loaded from config.toml.
 
@@ -76,6 +101,8 @@ class GameConfig:
     panel_width: int = 0
     pieces: tuple = ()
     assets: AssetsConfig = None
+    network: NetworkConfig = None
+    logging: LoggingConfig = None
 
 
 def load(path=None) -> GameConfig:
@@ -97,6 +124,29 @@ def load(path=None) -> GameConfig:
         panel_width=data.get("panel", {}).get("width", 0),
         pieces=tuple(_piece_spec(entry) for entry in data.get("pieces", [])),
         assets=_assets_config(data.get("assets"), path.parent),
+        network=_network_config(data.get("network")),
+        logging=_logging_config(data.get("logging")),
+    )
+
+
+def _logging_config(entry) -> "LoggingConfig":
+    if entry is None:
+        return None
+    return LoggingConfig(level=entry.get("level", "INFO"), directory=entry.get("dir", "logs"))
+
+
+def _network_config(entry) -> "NetworkConfig":
+    """The client/server transport settings, or None when no [network] table is present."""
+    if entry is None:
+        return None
+    return NetworkConfig(
+        host=entry.get("host", "localhost"),
+        port=entry.get("port", 8765),
+        ws_url=entry.get("ws_url", "ws://localhost:8765"),
+        max_message_size=entry.get("max_message_size", 262144),
+        tick_interval_ms=entry.get("tick_interval_ms", 50),
+        command_ack_timeout_ms=entry.get("command_ack_timeout_ms", 2000),
+        connect_timeout_ms=entry.get("connect_timeout_ms", 10000),
     )
 
 

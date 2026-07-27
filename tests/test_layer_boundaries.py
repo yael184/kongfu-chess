@@ -37,14 +37,28 @@ ALLOWED_IMPORTS = {
     "input": {"model", "input"},
     "text_io": {"model", "text_io"},
     "texttests": {"texttests"},
+    # The wire protocol: the shared message/state (de)serialization. Neutral like the bus — both the
+    # server and the client import it. It reconstructs model objects and bus events, so it names those.
+    "protocol": {"protocol", "model", "bus"},
+    # The server owns transport + orchestration. It drives a GameEngine handed to it (built by
+    # composition, injected), so it names neither engine nor rules nor realtime.
+    "server": {"server", "model", "protocol", "bus"},
+    # The client renders server state through a proxy that satisfies the engine interface; it holds
+    # no chess and no engine — only the model types it rebuilds, the protocol and the bus.
+    "client": {"client", "model", "protocol", "bus"},
     # The view reads the model (piece kinds/colors/states) and draws; it holds no chess and no
     # timing, gets its engine and controller injected, and never reads config.
     "view": {"model", "view"},
     # The composition root exists precisely to know everyone.
-    "composition": {"composition", "config", "bus", "engine", "input", "model", "realtime", "rules",
-                    "text_io", "texttests", "view"},
+    "composition": {"composition", "config", "bus", "client", "engine", "input", "model", "protocol",
+                    "realtime", "rules", "server", "text_io", "texttests", "view"},
 }
 MAIN_ALLOWED = {"composition", "config", "text_io", "texttests"}
+# The server/client entry points (server/__main__.py, client/__main__.py) are entry points like
+# main.py, not layer internals: they wire via composition and read config. The client entry also
+# calls its own home screen; the server entry translates board-parse errors.
+SERVER_ENTRY_ALLOWED = {"composition", "config", "text_io"}
+CLIENT_ENTRY_ALLOWED = {"composition", "config", "client"}
 
 PROJECT_MODULES = set(ALLOWED_IMPORTS) | {"config", "main"}
 
@@ -74,7 +88,10 @@ def imported_project_modules(path):
 
 def source_files(layer):
     # Recursive: layers may have subpackages (e.g. view/rendering, view/sprites).
-    return sorted(p for p in (SRC / layer).rglob("*.py") if p.name != "__init__.py")
+    # __init__.py and __main__.py are excluded: package markers and entry points are checked
+    # separately (an entry point wires via composition, which a layer's internals may not).
+    return sorted(p for p in (SRC / layer).rglob("*.py")
+                  if p.name not in ("__init__.py", "__main__.py"))
 
 
 @pytest.mark.parametrize("layer", sorted(ALLOWED_IMPORTS))
@@ -137,3 +154,17 @@ def test_only_the_composition_root_reads_config():
 def test_main_only_talks_to_the_composition_root():
     forbidden = imported_project_modules(SRC / "main.py") - MAIN_ALLOWED
     assert not forbidden, f"main.py imports {sorted(forbidden)}; it should wire via composition/."
+
+
+def test_server_entry_only_talks_to_the_composition_root():
+    forbidden = imported_project_modules(SRC / "server" / "__main__.py") - SERVER_ENTRY_ALLOWED
+    assert not forbidden, (
+        f"server/__main__.py imports {sorted(forbidden)}; it should wire via composition/."
+    )
+
+
+def test_client_entry_only_talks_to_the_composition_root():
+    forbidden = imported_project_modules(SRC / "client" / "__main__.py") - CLIENT_ENTRY_ALLOWED
+    assert not forbidden, (
+        f"client/__main__.py imports {sorted(forbidden)}; it should wire via composition/."
+    )

@@ -8,8 +8,11 @@ time**, pieces **rest** after acting, and pieces that meet in flight resolve thr
 > **Status:** the product vision is described in [kong_fu_chess_requirements.md](kong_fu_chess_requirements.md),
 > and the GUI architecture follows [final_plan.md](final_plan.md). Implemented: parallel real-time
 > moves, post-move/post-jump cooldown, the collision model, jump/dodge, pawn two-step, promotion,
-> a configurable victory condition, the OpenCV GUI (gliding pieces, animations, resizable window)
-> and a side panel with player names, live score and a moves log. **Not** implemented: networking.
+> a configurable victory condition, the OpenCV GUI (gliding pieces, animations, resizable window),
+> a side panel with player names, live score and a moves log, and a **client/server split over
+> WebSockets** (an authoritative server + lightweight clients — a local two-player demo, Phase 2 of
+> [SERVER_REFACTOR_PLAN.md](SERVER_REFACTOR_PLAN.md)). **Not yet** implemented: auth/DB/Elo,
+> matchmaking, rooms, and disconnect handling (Phases 3–5).
 
 ## Installation
 
@@ -46,6 +49,25 @@ python -m kongfuchess.gui --white Alice --black Bob   # name the players for thi
 
 The art lives under `kongfuchess/assets/` and is entirely config-driven
 (`[assets]` in [config.toml](kongfuchess/config.toml)) — re-skinning changes files, not code.
+
+### Networked play (client / server)
+
+The same game runs split across an authoritative server and one or more clients over WebSockets
+(needs `websockets`, installed with the dev requirements). Start the server, then two clients — the
+first to connect is **White**, the second **Black**, and any further clients are **spectators**:
+
+```bash
+python -m kongfuchess.server                    # authoritative server (address in [network])
+python -m kongfuchess.client                    # a client — asks for a username in the shell
+python -m kongfuchess.client --user alice       # or pass the username directly
+```
+
+Each client renders exactly the state the server broadcasts and only sends what you click; the server
+is the sole validator (clients contain no chess). Both sides write logs under `[logging].dir`
+(`server.log` / `client.log`). Address, tick rate and message limits live in `[network]` in
+[config.toml](kongfuchess/config.toml). This is Phase 2 of a five-phase plan
+([SERVER_REFACTOR_PLAN.md](SERVER_REFACTOR_PLAN.md)); auth + Elo, matchmaking + rooms, and
+disconnect handling come next.
 
 ### Text surface
 
@@ -139,14 +161,18 @@ project files at the root.
 | [model/](kongfuchess/model/) | Domain core: `Position`, `Piece` (`PieceKind` is an open value object, not an enum), the `BoardView`/`MutableBoard` ports, `Board`, `GameState`, and the neutral vocabulary the layers above talk in — `Effect`s plus the `ArrivalContext`/`BlockContext`/`CrossContext` questions |
 | [rules/](kongfuchess/rules/) | **The only layer that knows what chess is.** `PieceRule` strategies (`SlidingRule`, `LeapingRule`, `PawnRule`, …) built from config by `rule_factory.py`; `ChessRuleSet` answers "is this legal?", "what does this arrival do?" and "what does this collision mean?" — always as data, never by mutating |
 | [realtime/](kongfuchess/realtime/) | `Motion`, `RealTimeArbiter` (many parallel motions + each piece's timed jump/rest lifecycle) and `CollisionResolver` (who is where, who started first). **No chess at all**: it states the situation to the injected rule set and applies the effects it gets back |
-| [engine/game_engine.py](kongfuchess/engine/game_engine.py) | `GameEngine` — the public command boundary (`request_move`, `request_jump`, `wait`, `snapshot`, `active_motions`, `airborne_cells`) |
+| [bus/](kongfuchess/bus/) | The neutral **pub/sub channel** (`EventBus`) and its plain-data events (`MoveResolved`/`CaptureResolved`/`PromotionResolved`/`GameStarted`/`GameEnded`) — the sole link between the game logic and its consumers. Imports nobody, so publisher and subscribers never depend on each other |
+| [engine/](kongfuchess/engine/) | `GameEngine` — the public command boundary (`request_move`, `request_jump`, `wait`, `snapshot`, `active_motions`, `airborne_cells`) and the **single event publisher** (a `wait` publishes the game's start/end and the settlement events the `SettlementDetector` reads off each new snapshot) |
 | [input/](kongfuchess/input/) | `BoardMapper` (pixels → cells) and `Controller` (click selection → `request_move`) |
 | [text_io/](kongfuchess/text_io/) | `TokenCodec` (the token format, symbols injected from config), `PieceFactory` (stable ids), `BoardParser`, `BoardPrinter` |
 | [texttests/](kongfuchess/texttests/) | `ScriptParser` (document → board + commands) and `ScriptRunner` (dispatches through an injected command table) |
-| [view/](kongfuchess/view/) | The **OpenCV surface**, built to `final_plan.md`'s State/Strategy/Observer/DI design: `sprites/` (`SpriteState`/`AnimatedSprite` + the `SpriteLibrary` asset Strategy), `rendering/` (a `BoardScene` coordinator over `BoardRenderer`/`PieceRenderer`/`OverlayRenderer`/`PanelRenderer`, the `Renderer` port and the resizable `Cv2Renderer`), `events/` (an `EventBus` fed by a snapshot-diff `SettlementDetector`, driving the score and moves-log observers), and the real-time `GameLoop`. Holds no chess and no timing |
-| [composition/](kongfuchess/composition/) | The composition root — builds and wires everything (text **and** GUI) from a `GameConfig`. The swap point for a different rule set, time model, board or surface |
-| [main.py](kongfuchess/main.py) / [gui.py](kongfuchess/gui.py) | The two entry points: a document from stdin (text), or a board file + OpenCV window (GUI) |
-| [config.py](kongfuchess/config.py) / [config.toml](kongfuchess/config.toml) | Tunables, **the pieces themselves**, and the GUI assets/panel settings, loaded from an external file |
+| [view/](kongfuchess/view/) | The **OpenCV surface**, built to `final_plan.md`'s State/Strategy/Observer/DI design: `sprites/` (`SpriteState`/`AnimatedSprite` + the `SpriteLibrary` asset Strategy), `rendering/` (a `BoardScene` coordinator over `BoardRenderer`/`PieceRenderer`/`OverlayRenderer`/`PanelRenderer`, the `Renderer` port and the resizable `Cv2Renderer`), `events/` (the four bus consumers — score, moves-log, sound and animation observers — subscribed to the engine's bus), and the real-time `GameLoop`. Holds no chess and no timing |
+| [protocol/](kongfuchess/protocol/) | The **wire protocol** shared by server and client (DRY): `version.py`, `errors.py`, the message DTOs (`messages.py`) and the single `codec.py` ((de)serializes messages, game state and forwarded bus events). Neutral — imports only `model`/`bus`, never the engine |
+| [server/](kongfuchess/server/) | The **authoritative WebSocket server**: `GameOrchestrator` (seats White/Black/spectators, validates + applies commands on the injected `GameEngine`, ticks the clock, broadcasts state, forwards events) behind the thin `ServerApp` transport. Single-writer on one asyncio loop, no locks |
+| [client/](kongfuchess/client/) | The **lightweight client**: a `RemoteEngineProxy` (satisfies the engine interface from the last state received; asks the server for legal moves — no client-side chess), a `WsClient` (socket on a daemon thread), a `NetBusAdapter` (forwarded events → local bus) and the shell `home_screen`. Renders through the same `view/` |
+| [composition/](kongfuchess/composition/) | The composition root — builds and wires everything (text, GUI **and** the client/server split) from a `GameConfig`. The swap point for a different rule set, time model, board or surface |
+| [main.py](kongfuchess/main.py) / [gui.py](kongfuchess/gui.py) / [server](kongfuchess/server/__main__.py) / [client](kongfuchess/client/__main__.py) | The entry points: stdin document (text), a board file + OpenCV window (GUI), and `python -m kongfuchess.server` / `python -m kongfuchess.client` (networked play) |
+| [config.py](kongfuchess/config.py) / [config.toml](kongfuchess/config.toml) | Tunables, **the pieces themselves**, the GUI assets/panel settings, and the `[network]`/`[logging]` client-server settings, loaded from an external file |
 
 ## Configuration
 

@@ -35,6 +35,32 @@ black = "Black"
 # Width in pixels of the side panel that shows names, score and the moves log (0 hides it).
 width = 300
 
+[network]
+# The client/server split (see server.py / client.py). All local for the two-player demo.
+# Address the server binds to and the clients dial. Keep host/ws_url in sync.
+host = "localhost"
+port = 8765
+ws_url = "ws://localhost:8765"
+# Largest inbound message the server/client will accept, in bytes (a frame larger than this is
+# rejected before parsing — a cheap guard against a runaway or hostile peer).
+max_message_size = 262144
+# How often (ms) the server advances the authoritative clock and broadcasts the game state to the
+# room. Smaller is smoother and costlier; 50 ms (20 Hz) is plenty for this game.
+tick_interval_ms = 50
+# How long (ms) a client waits for the server's move acknowledgement before giving up on the reply
+# (localhost is sub-millisecond; this only bounds a stall). It never changes game logic.
+command_ack_timeout_ms = 2000
+# How long (ms) a client waits for the server's first game-state frame before giving up (the server
+# may not be up yet). It never draws an empty board — it just aborts with a clear message.
+connect_timeout_ms = 10000
+
+[logging]
+# The spec requires logs on BOTH the server and the client. Each side writes to <dir>/<side>.log
+# (server.log / client.log) and also echoes to the console. `dir` is resolved from the working
+# directory the process is launched in.
+level = "INFO"
+dir = "logs"
+
 [assets]
 # Graphics for the OpenCV view surface, resolved relative to this package (the kongfuchess/ dir).
 # The board background image and the per-piece sprite folders. A piece named by <symbol><color>

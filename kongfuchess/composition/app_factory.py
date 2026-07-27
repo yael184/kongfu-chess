@@ -11,12 +11,21 @@ Note what is *not* here: any list of pieces. Which pieces exist, how they move, 
 spelled and what wins the game all come from the config, so adding a piece reaches neither this
 file nor any other.
 """
+import logging
+from pathlib import Path
+
 from kongfuchess.bus.event_bus import EventBus
 from kongfuchess.bus.events import (CaptureResolved, GameEnded, GameStarted, MoveResolved,
                                     PromotionResolved)
+from kongfuchess.client.app import ClientApp
+from kongfuchess.client.net_bus_adapter import NetBusAdapter
+from kongfuchess.client.remote_engine import RemoteEngineProxy
+from kongfuchess.client.ws_client import WsClient
 from kongfuchess.engine.game_engine import GameEngine
 from kongfuchess.engine.settlement_detector import SettlementDetector
 from kongfuchess.input.board_mapper import BoardMapper
+from kongfuchess.server.game_orchestrator import GameOrchestrator
+from kongfuchess.server.ws_server import ServerApp
 from kongfuchess.input.controller import Controller
 from kongfuchess.model.effects import EffectApplier
 from kongfuchess.model.game_state import GameState
@@ -223,3 +232,56 @@ def build_gui_app(board, cfg, window_title, rules=None,
 
     return GameLoop(engine, controller, build_board_view(cfg, panel), Cv2Renderer(window_title),
                     move_feedback=MoveFeedback(cfg.rejection_flash_ms))
+
+
+def build_server_app(board, cfg, rules=None) -> ServerApp:
+    """The authoritative WebSocket server around an already-parsed board.
+
+    The engine publishes to a plain bus whose only subscriber is the orchestrator's event forwarder —
+    the score/moves/sound observers live on the *clients*, so the server keeps a bare bus and forwards
+    every event over the wire. The same build_engine as every other surface makes the state.
+    """
+    net = cfg.network
+    bus = EventBus()
+    engine = build_engine(board, cfg, rules, bus=bus)
+    orchestrator = GameOrchestrator(engine, bus)
+    return ServerApp(net.host, net.port, orchestrator, net.max_message_size, net.tick_interval_ms)
+
+
+def build_client_app(cfg, username, window_title) -> ClientApp:
+    """The lightweight client: a RemoteEngineProxy fed by the socket thread stands in for the engine,
+    the same view renders it, and forwarded bus events drive a local Observer pipeline.
+
+    The proxy and the socket client are bound after both exist (the proxy sends through the client,
+    the client routes state into the proxy). The four bus consumers subscribe to the *client's* local
+    bus, which the net adapter republishes forwarded events onto.
+    """
+    net = cfg.network
+    bus, panel = build_bus_and_observers(cfg, cfg.white_player, cfg.black_player)
+    proxy = RemoteEngineProxy(net.command_ack_timeout_ms)
+    ws_client = WsClient(net.ws_url, username, proxy, NetBusAdapter(bus), net.max_message_size)
+    proxy.bind_sender(ws_client)
+
+    controller = build_controller(proxy, cfg)
+    panel = panel if (cfg.panel_width and cfg.panel_width > 0) else None
+    game_loop = GameLoop(proxy, controller, build_board_view(cfg, panel), Cv2Renderer(window_title),
+                         move_feedback=MoveFeedback(cfg.rejection_flash_ms))
+    return ClientApp(ws_client, proxy, game_loop, net.connect_timeout_ms)
+
+
+def configure_logging(logging_config, side):
+    """Set up file + console logging for a process (the spec's "log all activity on both sides").
+
+    Each side writes to <dir>/<side>.log and echoes to the console. Called once per entry point; a
+    None config leaves logging at its defaults. No credentials are ever logged (Phase 3 keeps
+    passwords out of the records)."""
+    if logging_config is None:
+        return
+    directory = Path(logging_config.directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        level=getattr(logging, logging_config.level.upper(), logging.INFO),
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+        handlers=[logging.FileHandler(directory / f"{side}.log", encoding="utf-8"),
+                  logging.StreamHandler()],
+    )

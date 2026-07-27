@@ -3,3 +3,4 @@ pytest-cov>=5.0
 sphinx
 sphinx-rtd-theme
 opencv-python
+websockets>=12

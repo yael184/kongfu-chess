@@ -1,0 +1,97 @@
+# protocol/messages.py
+"""The wire messages, defined once and shared verbatim by the server and the client (DRY).
+
+Each message is a frozen dataclass of JSON-native primitives (str/int/bool/list/dict) with a `TYPE`
+tag. Cells travel as ``[row, col]`` lists — the structured truth of the wire — so the "WQe2e5"
+shorthand seen in the slides is only presentation the client would parse into a MoveCommand. The
+codec turns any of these into an envelope and back; nothing here knows about sockets or the engine.
+"""
+from dataclasses import dataclass, field
+
+
+# --- client -> server ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class LoginRequest:
+    """A player announces themselves. Phase 2 is username-only (no password yet)."""
+    TYPE = "login"
+    username: str
+
+
+@dataclass(frozen=True)
+class MoveCommand:
+    """Request to move the piece on `source` to `destination` (both ``[row, col]``)."""
+    TYPE = "move"
+    source: list
+    destination: list
+
+
+@dataclass(frozen=True)
+class JumpCommand:
+    """Request the piece on `cell` (``[row, col]``) to jump in place (a dodge)."""
+    TYPE = "jump"
+    cell: list
+
+
+@dataclass(frozen=True)
+class LegalMovesQuery:
+    """Ask the server (the only validator) for the legal destinations of `cell`."""
+    TYPE = "legal_query"
+    cell: list
+
+
+# --- server -> client ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class LoginReply:
+    """The outcome of a login: the color the player was assigned ("white"/"black"), or None for a
+    spectator/not-yet-seated viewer, plus a human-readable message."""
+    TYPE = "login_reply"
+    color: object          # "white" | "black" | None
+    message: str = ""
+
+
+@dataclass(frozen=True)
+class MoveAck:
+    """The engine's verdict on a MoveCommand, carried back to the requester so its refused-move flash
+    still works. `reason` is the engine's own reason string ("ok"/"piece_busy"/…), not duplicated."""
+    TYPE = "move_ack"
+    is_accepted: bool
+    reason: str
+
+
+@dataclass(frozen=True)
+class LegalMovesReply:
+    """The legal destinations of `cell`, each a ``[row, col]`` — the answer to a LegalMovesQuery."""
+    TYPE = "legal_reply"
+    cell: list
+    destinations: list
+
+
+@dataclass(frozen=True)
+class StateFrame:
+    """A full snapshot of the game for rendering: `state` is the dict the codec builds from the
+    engine (pieces, in-flight motions, cooldowns, airborne cells, the server clock, game-over)."""
+    TYPE = "state"
+    state: dict
+
+
+@dataclass(frozen=True)
+class EventFrame:
+    """A domain event forwarded from the server's bus. `kind` is the event class name and `payload`
+    its fields, so the client's adapter rebuilds the very same bus event and republishes it."""
+    TYPE = "event"
+    kind: str
+    payload: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ErrorFrame:
+    """A protocol-level failure, carrying one of protocol.errors' codes."""
+    TYPE = "error"
+    code: str
+
+
+# Every message type, for the codec's registry. Adding a message is adding it here.
+ALL_MESSAGES = (
+    LoginRequest, MoveCommand, JumpCommand, LegalMovesQuery,
+    LoginReply, MoveAck, LegalMovesReply, StateFrame, EventFrame, ErrorFrame,
+)
