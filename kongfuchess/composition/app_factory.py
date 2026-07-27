@@ -24,6 +24,8 @@ from kongfuchess.client.ws_client import WsClient
 from kongfuchess.engine.game_engine import GameEngine
 from kongfuchess.engine.settlement_detector import SettlementDetector
 from kongfuchess.input.board_mapper import BoardMapper
+from kongfuchess.persistence.users_repo import UsersRepo
+from kongfuchess.server.auth.auth_service import AuthService
 from kongfuchess.server.game_orchestrator import GameOrchestrator
 from kongfuchess.server.ws_server import ServerApp
 from kongfuchess.input.controller import Controller
@@ -244,22 +246,33 @@ def build_server_app(board, cfg, rules=None) -> ServerApp:
     net = cfg.network
     bus = EventBus()
     engine = build_engine(board, cfg, rules, bus=bus)
-    orchestrator = GameOrchestrator(engine, bus)
+    orchestrator = GameOrchestrator(engine, bus, auth_service=build_auth_service(cfg))
     return ServerApp(net.host, net.port, orchestrator, net.max_message_size, net.tick_interval_ms)
 
 
-def build_client_app(cfg, username, window_title) -> ClientApp:
+def build_auth_service(cfg):
+    """The server's authentication service over a SQLite user store, or None when no database is
+    configured (the server then seats by username only). New users start at rating.initial."""
+    if cfg.database is None or cfg.auth is None or cfg.rating is None:
+        return None
+    repo = UsersRepo(cfg.database.path, cfg.database.busy_timeout_ms)
+    return AuthService(repo, cfg.auth.hash_iterations, cfg.auth.salt_bytes, cfg.rating.initial)
+
+
+def build_client_app(cfg, username, password, window_title) -> ClientApp:
     """The lightweight client: a RemoteEngineProxy fed by the socket thread stands in for the engine,
     the same view renders it, and forwarded bus events drive a local Observer pipeline.
 
     The proxy and the socket client are bound after both exist (the proxy sends through the client,
     the client routes state into the proxy). The four bus consumers subscribe to the *client's* local
-    bus, which the net adapter republishes forwarded events onto.
+    bus, which the net adapter republishes forwarded events onto. The credentials authenticate the
+    player on connect.
     """
     net = cfg.network
     bus, panel = build_bus_and_observers(cfg, cfg.white_player, cfg.black_player)
     proxy = RemoteEngineProxy(net.command_ack_timeout_ms)
-    ws_client = WsClient(net.ws_url, username, proxy, NetBusAdapter(bus), net.max_message_size)
+    ws_client = WsClient(net.ws_url, username, password, proxy, NetBusAdapter(bus),
+                         net.max_message_size)
     proxy.bind_sender(ws_client)
 
     controller = build_controller(proxy, cfg)

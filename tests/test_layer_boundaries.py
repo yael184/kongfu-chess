@@ -40,9 +40,12 @@ ALLOWED_IMPORTS = {
     # The wire protocol: the shared message/state (de)serialization. Neutral like the bus — both the
     # server and the client import it. It reconstructs model objects and bus events, so it names those.
     "protocol": {"protocol", "model", "bus"},
-    # The server owns transport + orchestration. It drives a GameEngine handed to it (built by
-    # composition, injected), so it names neither engine nor rules nor realtime.
-    "server": {"server", "model", "protocol", "bus"},
+    # Persistence: the SQLite user store + password hashing. Self-contained — it stores and fetches,
+    # it decides nothing, and it names no other layer.
+    "persistence": {"persistence"},
+    # The server owns transport + orchestration + authentication. It drives a GameEngine handed to it
+    # (built by composition, injected), so it names neither engine nor rules nor realtime.
+    "server": {"server", "model", "protocol", "bus", "persistence"},
     # The client renders server state through a proxy that satisfies the engine interface; it holds
     # no chess and no engine — only the model types it rebuilds, the protocol and the bus.
     "client": {"client", "model", "protocol", "bus"},
@@ -51,7 +54,7 @@ ALLOWED_IMPORTS = {
     "view": {"model", "view"},
     # The composition root exists precisely to know everyone.
     "composition": {"composition", "config", "bus", "client", "engine", "input", "model", "protocol",
-                    "realtime", "rules", "server", "text_io", "texttests", "view"},
+                    "persistence", "realtime", "rules", "server", "text_io", "texttests", "view"},
 }
 MAIN_ALLOWED = {"composition", "config", "text_io", "texttests"}
 # The server/client entry points (server/__main__.py, client/__main__.py) are entry points like

@@ -21,8 +21,9 @@ _SEATS = ("white", "black")
 
 
 class GameOrchestrator:
-    def __init__(self, engine, bus, logger=None):
+    def __init__(self, engine, bus, auth_service=None, logger=None):
         self._engine = engine
+        self._auth = auth_service              # None => no authentication (username-only seating)
         self._sessions = []
         self._pending_events = []
         self._log = logger or logging.getLogger(__name__)
@@ -35,16 +36,26 @@ class GameOrchestrator:
             bus.subscribe(event_type, self._queue_event)
 
     # --- membership --------------------------------------------------------------------------
-    async def register(self, connection, username) -> Session:
-        """Seat a newly connected player (white, then black, then spectator), greet them with their
-        color and the current state, and return their session."""
+    async def register(self, connection, username, password="") -> Session:
+        """Authenticate the player, then seat them (white, then black, then spectator), greet them
+        with their color + rating and the current state, and return their session. On a failed login
+        it sends an ErrorFrame and returns None (the caller drops the connection)."""
+        auth = self._auth.login_or_register(username, password) if self._auth is not None else None
+        if auth is not None and not auth.ok:
+            self._log.info("auth failed user=%s", username)
+            await connection.send(codec.encode(ErrorFrame(auth.reason)))
+            return None
+
         seated = sum(1 for s in self._sessions if not s.is_spectator)
         color = _SEATS[seated] if seated < len(_SEATS) else None
-        session = Session(connection, username, color)
+        user_id = auth.user_id if auth is not None else None
+        elo = auth.elo if auth is not None else None
+        session = Session(connection, username, color, user_id=user_id, elo=elo)
         self._sessions.append(session)
-        self._log.info("register user=%s session=%s seat=%s", username, session.id,
-                       color or "spectator")
-        await session.send(codec.encode(LoginReply(color, f"seated as {color or 'spectator'}")))
+        self._log.info("register user=%s session=%s seat=%s elo=%s", username, session.id,
+                       color or "spectator", elo)
+        await session.send(codec.encode(
+            LoginReply(color, f"seated as {color or 'spectator'}", elo)))
         await session.send(codec.encode(StateFrame(codec.build_state(self._engine))))
         return session
 

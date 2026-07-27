@@ -84,6 +84,29 @@ class LoggingConfig:
 
 
 @dataclass(frozen=True)
+class DatabaseConfig:
+    """The server's SQLite store of users. `path` is resolved from the server's working directory."""
+    path: str
+    busy_timeout_ms: int
+
+
+@dataclass(frozen=True)
+class AuthConfig:
+    """Password-hashing parameters (PBKDF2-HMAC-SHA256). Secrets are never committed or logged."""
+    hash_iterations: int
+    salt_bytes: int
+
+
+@dataclass(frozen=True)
+class RatingConfig:
+    """Elo rating parameters: the starting rating, the K-factor, the logistic scale and a floor."""
+    initial: int
+    k_factor: int
+    scale: int
+    floor: int
+
+
+@dataclass(frozen=True)
 class GameConfig:
     """The game's tunables, loaded from config.toml.
 
@@ -103,6 +126,9 @@ class GameConfig:
     assets: AssetsConfig = None
     network: NetworkConfig = None
     logging: LoggingConfig = None
+    database: DatabaseConfig = None
+    auth: AuthConfig = None
+    rating: RatingConfig = None
 
 
 def load(path=None) -> GameConfig:
@@ -126,6 +152,9 @@ def load(path=None) -> GameConfig:
         assets=_assets_config(data.get("assets"), path.parent),
         network=_network_config(data.get("network")),
         logging=_logging_config(data.get("logging")),
+        database=_database_config(data.get("database")),
+        auth=_auth_config(data.get("auth")),
+        rating=_rating_config(data.get("rating")),
     )
 
 
@@ -133,6 +162,27 @@ def _logging_config(entry) -> "LoggingConfig":
     if entry is None:
         return None
     return LoggingConfig(level=entry.get("level", "INFO"), directory=entry.get("dir", "logs"))
+
+
+def _database_config(entry) -> "DatabaseConfig":
+    if entry is None:
+        return None
+    return DatabaseConfig(path=entry.get("path", "kongfuchess.db"),
+                          busy_timeout_ms=entry.get("busy_timeout_ms", 5000))
+
+
+def _auth_config(entry) -> "AuthConfig":
+    if entry is None:
+        return None
+    return AuthConfig(hash_iterations=entry.get("hash_iterations", 200000),
+                      salt_bytes=entry.get("salt_bytes", 16))
+
+
+def _rating_config(entry) -> "RatingConfig":
+    if entry is None:
+        return None
+    return RatingConfig(initial=entry.get("initial", 1200), k_factor=entry.get("k_factor", 32),
+                        scale=entry.get("scale", 400), floor=entry.get("floor", 100))
 
 
 def _network_config(entry) -> "NetworkConfig":

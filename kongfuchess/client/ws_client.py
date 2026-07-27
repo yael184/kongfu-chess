@@ -20,9 +20,10 @@ from kongfuchess.protocol.messages import (EventFrame, LegalMovesReply, LoginRep
 
 
 class WsClient:
-    def __init__(self, ws_url, username, proxy, bus_adapter, max_message_size, logger=None):
+    def __init__(self, ws_url, username, password, proxy, bus_adapter, max_message_size, logger=None):
         self._url = ws_url
         self._username = username
+        self._password = password
         self._proxy = proxy
         self._adapter = bus_adapter
         self._max = max_message_size
@@ -56,7 +57,7 @@ class WsClient:
             async with websockets.connect(self._url, max_size=self._max) as ws:
                 self._ws = ws
                 self._log.info("connected to %s as %s", self._url, self._username)
-                await ws.send(codec.encode(LoginRequest(self._username)))
+                await ws.send(codec.encode(LoginRequest(self._username, self._password)))
                 async for raw in ws:
                     self._route(raw)
         except OSError as error:

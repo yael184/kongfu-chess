@@ -12,9 +12,12 @@ from dataclasses import dataclass, field
 # --- client -> server ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class LoginRequest:
-    """A player announces themselves. Phase 2 is username-only (no password yet)."""
+    """A player announces themselves with a username and password (the server authenticates against
+    its user database; a first-seen username is registered). `password` defaults to empty so older
+    username-only callers and tests still construct it."""
     TYPE = "login"
     username: str
+    password: str = ""
 
 
 @dataclass(frozen=True)
@@ -43,10 +46,12 @@ class LegalMovesQuery:
 @dataclass(frozen=True)
 class LoginReply:
     """The outcome of a login: the color the player was assigned ("white"/"black"), or None for a
-    spectator/not-yet-seated viewer, plus a human-readable message."""
+    spectator/not-yet-seated viewer, a human-readable message, and the player's Elo rating (None when
+    the server runs without a user database)."""
     TYPE = "login_reply"
     color: object          # "white" | "black" | None
     message: str = ""
+    elo: object = None
 
 
 @dataclass(frozen=True)

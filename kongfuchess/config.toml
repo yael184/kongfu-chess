@@ -61,6 +61,26 @@ connect_timeout_ms = 10000
 level = "INFO"
 dir = "logs"
 
+[database]
+# The server's SQLite database of users (credentials + rating). Resolved from the server's working
+# directory. busy_timeout_ms is how long a query waits on a locked database before giving up.
+path = "kongfuchess.db"
+busy_timeout_ms = 5000
+
+[auth]
+# Password hashing (PBKDF2-HMAC-SHA256). More iterations = slower to crack and slower to log in;
+# salt_bytes is the per-user random salt length. Passwords are never stored or logged in the clear.
+hash_iterations = 200000
+salt_bytes = 16
+
+[rating]
+# Elo ratings. Every new player starts at `initial`; after a decisive game the winner/loser move by
+# up to `k_factor`, scaled by `scale` (the standard Elo 400), and never fall below `floor`.
+initial = 1200
+k_factor = 32
+scale = 400
+floor = 100
+
 [assets]
 # Graphics for the OpenCV view surface, resolved relative to this package (the kongfuchess/ dir).
 # The board background image and the per-piece sprite folders. A piece named by <symbol><color>

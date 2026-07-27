@@ -10,6 +10,10 @@ memory/
 # Sphinx documentation build output
 docs/build/
 
+# Runtime server/client output (SQLite user DB and per-side logs)
+*.db
+logs/
+
 .codex/
 .claude/
 

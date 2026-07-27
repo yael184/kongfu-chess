@@ -11,11 +11,13 @@ import uuid
 
 
 class Session:
-    def __init__(self, connection, username, color=None):
+    def __init__(self, connection, username, color=None, user_id=None, elo=None):
         self.id = uuid.uuid4().hex
         self.connection = connection
         self.username = username
         self.color = color
+        self.user_id = user_id      # the DB id of the authenticated user (None without auth)
+        self.elo = elo              # the player's rating at seating (None without auth)
 
     @property
     def is_spectator(self) -> bool:

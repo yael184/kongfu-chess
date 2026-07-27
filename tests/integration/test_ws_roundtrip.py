@@ -43,9 +43,9 @@ def _until(predicate, timeout=3.0):
     return predicate()
 
 
-def _make_client(cfg, username):
+def _make_client(cfg, username, password="pw"):
     proxy = RemoteEngineProxy(cfg.network.command_ack_timeout_ms)
-    ws_client = WsClient(cfg.network.ws_url, username, proxy, NetBusAdapter(EventBus()),
+    ws_client = WsClient(cfg.network.ws_url, username, password, proxy, NetBusAdapter(EventBus()),
                          cfg.network.max_message_size)
     proxy.bind_sender(ws_client)
     return ws_client, proxy
@@ -55,7 +55,8 @@ def test_two_clients_play_through_the_real_server():
     base = config.load()
     port = _free_port()
     net = replace(base.network, host="localhost", port=port, ws_url=f"ws://localhost:{port}")
-    cfg = replace(base, network=net, ms_per_cell=100, logging=None)   # fast moves; no log files
+    database = replace(base.database, path=":memory:")               # no db file in the repo
+    cfg = replace(base, network=net, database=database, ms_per_cell=100, logging=None)  # fast moves
 
     board = app_factory.build_board_parser(cfg).parse(
         cfg.assets.default_board.read_text(encoding="utf-8"))

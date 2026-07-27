@@ -76,7 +76,7 @@ class ServerApp:
         if not isinstance(message, LoginRequest):
             await websocket.send(codec.encode(ErrorFrame(UNAUTHENTICATED)))
             return None
-        return await self._orchestrator.register(websocket, message.username)
+        return await self._orchestrator.register(websocket, message.username, message.password)
 
     async def _dispatch(self, session, raw):
         try:
