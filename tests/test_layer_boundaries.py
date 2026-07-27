@@ -27,9 +27,13 @@ PACKAGE = "kongfuchess"
 # The layers, and the project modules each is allowed to import. A layer may always import itself.
 ALLOWED_IMPORTS = {
     "model": {"model"},
+    # The bus is neutral — a pub/sub channel and its plain-data events. It imports nobody, like the
+    # model, so the engine (publisher) and any surface (subscriber) can both depend on it.
+    "bus": {"bus"},
     "rules": {"model", "rules"},
     "realtime": {"model", "realtime"},
-    "engine": {"model", "engine"},
+    # The engine is the single publish point, so it may name the bus and its events.
+    "engine": {"model", "engine", "bus"},
     "input": {"model", "input"},
     "text_io": {"model", "text_io"},
     "texttests": {"texttests"},
@@ -37,7 +41,7 @@ ALLOWED_IMPORTS = {
     # timing, gets its engine and controller injected, and never reads config.
     "view": {"model", "view"},
     # The composition root exists precisely to know everyone.
-    "composition": {"composition", "config", "engine", "input", "model", "realtime", "rules",
+    "composition": {"composition", "config", "bus", "engine", "input", "model", "realtime", "rules",
                     "text_io", "texttests", "view"},
 }
 MAIN_ALLOWED = {"composition", "config", "text_io", "texttests"}

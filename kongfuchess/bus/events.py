@@ -1,7 +1,9 @@
-# view/events/events.py
-"""The settlement events the UI reacts to (final_plan §7.6). Plain data — a color as its string
-value, a captured piece's kind name, a ready-to-print move text — so observers never touch the
-model. These are view-side: nothing in engine/ or model/ knows they exist.
+# bus/events.py
+"""The domain events consumers react to (final_plan §7.6). Plain data — a color as its string value,
+a captured piece's kind name, a ready-to-print move text, a server timestamp — so a consumer never
+touches the model. They live in the neutral bus/ layer because the engine publishes them and several
+surfaces (the side panel, a sound player, start/end animations, and — over a wire — the server)
+consume them; keeping them primitive-only lets the same DTOs double as a serializable payload.
 """
 from dataclasses import dataclass
 
@@ -32,3 +34,20 @@ class PromotionResolved:
     from a capture, published whenever a piece's kind changes between two snapshots."""
     color: str          # the promoting side, "white" / "black"
     new_kind: str       # what it became, e.g. "queen"
+
+
+@dataclass(frozen=True)
+class GameStarted:
+    """The game began — the engine's first advance. A start-animation/sound consumer reacts to it.
+
+    `at_ms` is the server clock at the start (0 at the opening), for symmetry with the other events.
+    """
+    at_ms: int = 0
+
+
+@dataclass(frozen=True)
+class GameEnded:
+    """The game ended (the arbiter reported the victory condition). An end-animation/sound consumer
+    reacts to it. `at_ms` is the server clock when it ended. Which event ended the game is a rules
+    decision the engine never sees, so this carries no winner — only that it is over."""
+    at_ms: int = 0

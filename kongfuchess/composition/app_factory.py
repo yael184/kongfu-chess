@@ -11,7 +11,11 @@ Note what is *not* here: any list of pieces. Which pieces exist, how they move, 
 spelled and what wins the game all come from the config, so adding a piece reaches neither this
 file nor any other.
 """
+from kongfuchess.bus.event_bus import EventBus
+from kongfuchess.bus.events import (CaptureResolved, GameEnded, GameStarted, MoveResolved,
+                                    PromotionResolved)
 from kongfuchess.engine.game_engine import GameEngine
+from kongfuchess.engine.settlement_detector import SettlementDetector
 from kongfuchess.input.board_mapper import BoardMapper
 from kongfuchess.input.controller import Controller
 from kongfuchess.model.effects import EffectApplier
@@ -26,11 +30,11 @@ from kongfuchess.text_io.piece_factory import PieceFactory
 from kongfuchess.text_io.token_codec import codec_for
 from kongfuchess.texttests.commands import duration_command, pixel_command, print_board_command
 from kongfuchess.texttests.script_runner import ScriptRunner
-from kongfuchess.view.events.event_bus import EventBus
-from kongfuchess.view.events.events import CaptureResolved, MoveResolved, PromotionResolved
+from kongfuchess.view.events.observers.animation_observer import AnimationObserver
 from kongfuchess.view.events.observers.moves_log_observer import MovesLogObserver
 from kongfuchess.view.events.observers.score_observer import ScoreObserver
-from kongfuchess.view.events.settlement_detector import SettlementDetector
+from kongfuchess.view.events.observers.sound_observer import SoundObserver
+from kongfuchess.view.events.sinks import LoggingSink
 from kongfuchess.view.game_loop import GameLoop
 from kongfuchess.view.img import Img
 from kongfuchess.view.rendering.board_renderer import BoardRenderer
@@ -79,11 +83,15 @@ def build_speed_for(cfg):
     return lambda piece: per_piece.get(piece.kind, cfg.ms_per_cell)
 
 
-def build_engine(board, cfg, rules=None) -> GameEngine:
+def build_engine(board, cfg, rules=None, bus=None) -> GameEngine:
     """The game itself: state + the real-time model + the rules.
 
     The arbiter is handed the same rule set, because it must ask what an arrival means; that is the
     only thing it ever asks about chess.
+
+    When a bus is supplied, the engine is also given a settlement detector (built from the configured
+    piece symbols) so it becomes the single publish point for move/capture/promotion + start/end
+    events. With no bus the engine publishes nothing — the text surface and most tests pass none.
     """
     rules = rules if rules is not None else build_rules(cfg)
     arbiter = RealTimeArbiter(
@@ -96,7 +104,11 @@ def build_engine(board, cfg, rules=None) -> GameEngine:
         collision_resolver=CollisionResolver(rules, EffectApplier()),
         speed_for=build_speed_for(cfg),
     )
-    return GameEngine(GameState(board=board), arbiter, rules)
+    detector = None
+    if bus is not None:
+        detector = SettlementDetector(bus, {spec.name: spec.symbol for spec in cfg.pieces})
+    return GameEngine(GameState(board=board), arbiter, rules,
+                      bus=bus, settlement_detector=detector)
 
 
 def build_controller(engine, cfg) -> Controller:
@@ -160,23 +172,31 @@ def build_board_view(cfg, panel_renderer=None) -> BoardScene:
     )
 
 
-def build_scoreboard(cfg, white_name, black_name):
-    """The Observer pipeline for the side panel: a bus, the score/moves-log observers subscribed to
-    it, the snapshot-diff detector that feeds it, and the panel that reads the observers.
+def build_bus_and_observers(cfg, white_name, black_name):
+    """The Observer pipeline: one EventBus and the four consumers the spec names subscribed to it —
+    the score and the moves log (which the side panel reads), plus a sound player and a start/end
+    animator. Returns (bus, panel).
 
-    Returns (detector, panel). The score's point table and the move symbols both come from config,
-    so there are no magic numbers or hard-coded piece letters here. The player names are passed in so
-    a caller (the GUI entry point) can override the configured defaults without touching config.
+    The bus is created here and handed to the engine (via build_engine) so the engine is the single
+    publisher; this pipeline is only the reading half. The score's point table and the move symbols
+    come from config (no magic numbers or hard-coded piece letters); the sound/animation sinks are
+    placeholder logging sinks, swappable for real backends without touching the observers. The player
+    names are passed in so a caller (the GUI entry point) can override the configured defaults.
     """
     bus = EventBus()
     score = ScoreObserver({spec.name: spec.value for spec in cfg.pieces})
     moves_log = MovesLogObserver()
+    sound = SoundObserver(LoggingSink("kongfuchess.sound"))
+    animation = AnimationObserver(LoggingSink("kongfuchess.animation"))
     bus.subscribe(CaptureResolved, score.on_capture)
     bus.subscribe(PromotionResolved, score.on_promotion)
     bus.subscribe(MoveResolved, moves_log.on_move)
-    detector = SettlementDetector(bus, {spec.name: spec.symbol for spec in cfg.pieces})
+    bus.subscribe(CaptureResolved, sound.on_capture)
+    bus.subscribe(PromotionResolved, sound.on_promotion)
+    bus.subscribe(GameStarted, animation.on_game_started)
+    bus.subscribe(GameEnded, animation.on_game_ended)
     panel = PanelRenderer(cfg.panel_width, white_name, black_name, score, moves_log)
-    return detector, panel
+    return bus, panel
 
 
 def build_gui_app(board, cfg, window_title, rules=None,
@@ -191,16 +211,15 @@ def build_gui_app(board, cfg, window_title, rules=None,
     on the command line) — so switching players is easy today and wiring a name-entry screen later
     touches only the entry point.
     """
-    engine = build_engine(board, cfg, rules)
-    controller = build_controller(engine, cfg)
-
     white_name = white_name if white_name is not None else cfg.white_player
     black_name = black_name if black_name is not None else cfg.black_player
 
-    detector = panel = None
+    bus = panel = None
     if cfg.panel_width and cfg.panel_width > 0:
-        detector, panel = build_scoreboard(cfg, white_name, black_name)
+        bus, panel = build_bus_and_observers(cfg, white_name, black_name)
+
+    engine = build_engine(board, cfg, rules, bus=bus)
+    controller = build_controller(engine, cfg)
 
     return GameLoop(engine, controller, build_board_view(cfg, panel), Cv2Renderer(window_title),
-                    settlement_detector=detector,
                     move_feedback=MoveFeedback(cfg.rejection_flash_ms))

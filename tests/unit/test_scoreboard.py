@@ -2,13 +2,13 @@
 detector that feeds them. Pure logic, no window."""
 from dataclasses import dataclass
 
+from kongfuchess.bus.event_bus import EventBus
+from kongfuchess.bus.events import CaptureResolved, MoveResolved, PromotionResolved
+from kongfuchess.engine.settlement_detector import SettlementDetector
 from kongfuchess.model.piece import Color, Piece, PieceKind
 from kongfuchess.model.position import Position
-from kongfuchess.view.events.event_bus import EventBus
-from kongfuchess.view.events.events import CaptureResolved, MoveResolved, PromotionResolved
 from kongfuchess.view.events.observers.moves_log_observer import MovesLogObserver
 from kongfuchess.view.events.observers.score_observer import ScoreObserver
-from kongfuchess.view.events.settlement_detector import SettlementDetector
 
 VALUES = {"pawn": 1, "knight": 3, "bishop": 3, "rook": 5, "queen": 9, "king": 0}
 

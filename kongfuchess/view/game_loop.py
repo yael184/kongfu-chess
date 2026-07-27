@@ -2,11 +2,11 @@
 """The real-time driver: clock in, pixels out — the visual sibling of the text ScriptRunner.
 
 Each iteration it measures real elapsed time, advances the engine by that much (so arrivals,
-collisions, cooldowns and the victory condition happen), lets the optional settlement detector turn
-the new snapshot into events, renders the state through the injected BoardScene, and turns the
-surface's input events into engine commands via the injected Controller. It decides no chess and
-maps no pixels itself — the Renderer scales window coordinates, the Controller owns selection, and
-the engine owns the rules.
+collisions, cooldowns and the victory condition happen — and the engine publishes its settlement
+events on the bus), renders the state through the injected BoardScene, and turns the surface's input
+events into engine commands via the injected Controller. It decides no chess and maps no pixels
+itself — the Renderer scales window coordinates, the Controller owns selection, and the engine owns
+the rules and the event publishing.
 """
 import time
 
@@ -16,12 +16,11 @@ from kongfuchess.view.rendering.view_state import ViewState
 
 class GameLoop:
     def __init__(self, engine, controller, board_view, renderer,
-                 settlement_detector=None, move_feedback=None, clock=time.perf_counter):
+                 move_feedback=None, clock=time.perf_counter):
         self._engine = engine
         self._controller = controller
         self._board_view = board_view
         self._renderer = renderer
-        self._detector = settlement_detector
         self._feedback = move_feedback
         self._clock = clock
 
@@ -37,8 +36,6 @@ class GameLoop:
                     if self._feedback is not None:
                         self._feedback.age(dt_ms)
                 snapshot = self._engine.snapshot()
-                if self._detector is not None:
-                    self._detector.observe(snapshot, self._engine.game_time_ms())
                 frame = self._board_view.render(self._view_state(snapshot), dt_ms)
                 self._renderer.draw_frame(frame)
                 if self._handle(self._renderer.poll_events()):

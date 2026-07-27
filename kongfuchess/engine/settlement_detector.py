@@ -1,19 +1,20 @@
-# view/events/settlement_detector.py
+# engine/settlement_detector.py
 """Turns board changes into settlement events by diffing consecutive snapshots, then publishes them
 to the EventBus.
 
 This is the adaptation to our engine: final_plan assumed an engine that emits SettlementEvents, but
-ours settles moves deep in the arbiter with no such hook. Rather than couple the engine to the UI, a
-UI-side detector watches the read-only snapshot the loop already fetches each tick — a piece whose
-cell changed settled a move; a piece that vanished was captured (an ordinary capture or a dodge); a
-piece whose kind changed was promoted. The Observer architecture downstream is exactly the one
-final_plan describes; only the source differs.
+ours settles moves deep in the arbiter with no such hook. So the engine holds this detector and feeds
+it the read-only snapshot it already has each tick — a piece whose cell changed settled a move; a
+piece that vanished was captured (an ordinary capture or a dodge); a piece whose kind changed was
+promoted. It reads only generic snapshot fields (a piece's id, kind name, color value and cell), so
+it names no rule and holds no chess of its own; the Observer architecture downstream is exactly the
+one final_plan describes.
 
 Each observe() carries the server clock so a settled move can be stamped with when it happened —
 the same time base collisions are ordered by. It is passed in, not read here, so this stays timing-
-and config-free (it never touches the engine or the clock itself).
+and config-free (it never touches the clock itself).
 """
-from kongfuchess.view.events.events import CaptureResolved, MoveResolved, PromotionResolved
+from kongfuchess.bus.events import CaptureResolved, MoveResolved, PromotionResolved
 
 
 class SettlementDetector:

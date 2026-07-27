@@ -1,6 +1,7 @@
 # engine/game_engine.py
 from dataclasses import dataclass
 
+from kongfuchess.bus.events import GameEnded, GameStarted
 from kongfuchess.model.piece import PieceState
 
 # Application-level MoveResult reasons. Rule-level reasons are copied from MoveValidation.
@@ -74,6 +75,13 @@ class GameEngine:
     Every collaborator is injected — the engine names no concrete class, so it is unaware of which
     rules are in play and which time model is running. Only composition/app_factory decides that.
 
+    It is also the single publish point for the domain events consumers react to (the score, the
+    moves log, sound, start/end animations, and — over a wire — the server). An optional EventBus
+    and a settlement detector are injected; when present, each advance turns the new snapshot into
+    MoveResolved/CaptureResolved/PromotionResolved events, and the engine brackets the game with
+    GameStarted (first advance) and GameEnded (when the arbiter reports the end). When they are not
+    injected (the text surface, most tests) the engine simply publishes nothing.
+
     The arbiter is expected to provide:
       - has_active_motion() -> bool
       - start_motion(board, source, destination)
@@ -84,12 +92,18 @@ class GameEngine:
     The rules collaborator is expected to provide:
       - validate_move(board, source, destination) -> a result with `is_valid` and `reason`
       - legal_destinations(board, piece) -> the cells that piece may move to
+    The optional bus/detector collaborators are expected to provide:
+      - bus.publish(event); detector.observe(snapshot, now_ms)
     """
 
-    def __init__(self, game_state, arbiter, rules):
+    def __init__(self, game_state, arbiter, rules, bus=None, settlement_detector=None):
         self._state = game_state
         self._arbiter = arbiter
         self._rules = rules
+        self._bus = bus
+        self._detector = settlement_detector
+        self._started = False
+        self._ended = False
 
     def request_move(self, source, destination):
         """Validate and, if accepted, start a move. Application guards run before the rules.
@@ -123,11 +137,30 @@ class GameEngine:
 
         *Which* event ends the game is a rules decision the engine never sees; it only records the
         verdict the arbiter passes back.
+
+        This is also where the engine publishes: GameStarted once (the first advance), the settlement
+        events the detector reads off the new snapshot, and GameEnded once (when the game ends). All
+        of that is skipped when no bus/detector was injected.
         """
+        self._publish_start_once()
         outcome = self._arbiter.advance_time(ms)
         if outcome.game_over:
             self._state.game_over = True
+        if self._detector is not None:
+            self._detector.observe(self.snapshot(), self.game_time_ms())
+        if outcome.game_over:
+            self._publish_end_once()
         return outcome
+
+    def _publish_start_once(self):
+        if self._bus is not None and not self._started:
+            self._started = True
+            self._bus.publish(GameStarted(self.game_time_ms()))
+
+    def _publish_end_once(self):
+        if self._bus is not None and not self._ended:
+            self._ended = True
+            self._bus.publish(GameEnded(self.game_time_ms()))
 
     def active_motions(self):
         """Read-only views of the moves currently in flight, for a renderer to interpolate.
