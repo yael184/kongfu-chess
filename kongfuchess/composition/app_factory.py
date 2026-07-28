@@ -187,7 +187,7 @@ def build_board_view(cfg, panel_renderer=None) -> BoardScene:
     )
 
 
-def build_bus_and_observers(cfg, white_name, black_name):
+def build_bus_and_observers(cfg, white_name, black_name, identity=None):
     """The Observer pipeline: one EventBus and the four consumers the spec names subscribed to it —
     the score and the moves log (which the side panel reads), plus a sound player and a start/end
     animator. Returns (bus, panel).
@@ -197,6 +197,9 @@ def build_bus_and_observers(cfg, white_name, black_name):
     come from config (no magic numbers or hard-coded piece letters); the sound/animation sinks are
     placeholder logging sinks, swappable for real backends without touching the observers. The player
     names are passed in so a caller (the GUI entry point) can override the configured defaults.
+
+    `identity` (a LobbyClient, for the networked client) lets the panel show which seat is "you" and
+    who the other seat's occupant is; hot-seat/text callers pass none and get the plain names as-is.
     """
     bus = EventBus()
     score = ScoreObserver({spec.name: spec.value for spec in cfg.pieces})
@@ -210,7 +213,7 @@ def build_bus_and_observers(cfg, white_name, black_name):
     bus.subscribe(PromotionResolved, sound.on_promotion)
     bus.subscribe(GameStarted, animation.on_game_started)
     bus.subscribe(GameEnded, animation.on_game_ended)
-    panel = PanelRenderer(cfg.panel_width, white_name, black_name, score, moves_log)
+    panel = PanelRenderer(cfg.panel_width, white_name, black_name, score, moves_log, identity)
     return bus, panel
 
 
@@ -292,9 +295,10 @@ def build_client_app(cfg, username, password, window_title) -> ClientApp:
     player on connect.
     """
     net = cfg.network
-    bus, panel = build_bus_and_observers(cfg, cfg.white_player, cfg.black_player)
-    proxy = RemoteEngineProxy(net.command_ack_timeout_ms)
     lobby_client = LobbyClient()
+    bus, panel = build_bus_and_observers(cfg, cfg.white_player, cfg.black_player,
+                                         identity=lobby_client)
+    proxy = RemoteEngineProxy(net.command_ack_timeout_ms)
     ws_client = WsClient(net.ws_url, username, password, proxy, NetBusAdapter(bus), lobby_client,
                          net.max_message_size)
     proxy.bind_sender(ws_client)

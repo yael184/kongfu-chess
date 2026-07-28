@@ -22,12 +22,16 @@ _MOVES_SHOWN = 8                  # how many recent moves each side's column sho
 
 
 class PanelRenderer:
-    def __init__(self, panel_width, white_name, black_name, score_observer, moves_log_observer):
+    def __init__(self, panel_width, white_name, black_name, score_observer, moves_log_observer,
+                identity=None):
         self._width = panel_width
         self._white = white_name
         self._black = black_name
         self._score = score_observer
         self._log = moves_log_observer
+        # Optional networked identity (duck-typed: `.color`/`.roster`, e.g. a LobbyClient) so a
+        # player can tell which column is theirs. None (hot-seat/text) keeps the plain names as-is.
+        self._identity = identity
 
     def compose(self, board_frame) -> Img:
         height, board_width = board_frame.img.shape[:2]
@@ -42,7 +46,7 @@ class PanelRenderer:
     def _draw_panel(self, canvas, origin_x, height):
         x = origin_x + _MARGIN
         # Black's column at the top, its moves running downward from under the header.
-        canvas.put_text(self._black, x, 46, 0.9, color=_TEXT, thickness=2)
+        canvas.put_text(self._label_for("black"), x, 46, 0.9, color=_TEXT, thickness=2)
         canvas.put_text(str(self._score.score["black"]), x, 82, 1.0, color=_ACCENT, thickness=2)
         self._draw_moves_down(canvas, x, 128, self._log.entries["black"])
 
@@ -50,10 +54,22 @@ class PanelRenderer:
         self._draw_lead(canvas, x, height // 2)
 
         # White's column at the bottom, its moves running upward toward the name.
-        canvas.put_text(self._white, x, height - 58, 0.9, color=_TEXT, thickness=2)
+        canvas.put_text(self._label_for("white"), x, height - 58, 0.9, color=_TEXT, thickness=2)
         canvas.put_text(str(self._score.score["white"]), x, height - 22, 1.0, color=_ACCENT,
                         thickness=2)
         self._draw_moves_up(canvas, x, height - 90, self._log.entries["white"])
+
+    def _label_for(self, color) -> str:
+        """The configured name for `color` ("white"/"black"), plus who that seat actually is once a
+        networked identity is known: "- you" for the local player's own seat, "- <username>" for the
+        other seat once someone has joined it, or unchanged while a seat is still empty/unknown."""
+        base = self._black if color == "black" else self._white
+        if self._identity is None:
+            return base
+        if self._identity.color == color:
+            return f"{base} - you"
+        occupant = self._identity.roster.get(color)
+        return f"{base} - {occupant}" if occupant else base
 
     def _draw_moves_down(self, canvas, x, top_y, entries):
         canvas.put_text("Moves", x, top_y, 0.7, color=_TEXT, thickness=1)

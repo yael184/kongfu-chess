@@ -22,8 +22,14 @@ def board_frame(width=800, height=800):
     return frame
 
 
-def panel():
-    return PanelRenderer(300, "White", "Black", FakeScore(), FakeLog())
+class FakeIdentity:
+    def __init__(self, color, roster=None):
+        self.color = color
+        self.roster = roster or {"white": None, "black": None}
+
+
+def panel(identity=None):
+    return PanelRenderer(300, "White", "Black", FakeScore(), FakeLog(), identity)
 
 
 def test_compose_widens_the_canvas_by_the_panel_width():
@@ -41,3 +47,30 @@ def test_the_board_region_is_preserved_from_the_frame():
     frame.img[10, 20] = (111, 122, 133, 255)      # a marker pixel on the board
     out = panel().compose(frame)
     assert tuple(out.img[10, 20][:3]) == (111, 122, 133)
+
+
+# --- networked identity labels ---
+def test_with_no_identity_the_labels_are_unchanged():
+    p = panel(identity=None)
+    assert p._label_for("white") == "White" and p._label_for("black") == "Black"
+
+
+def test_my_own_seat_is_labeled_you():
+    p = panel(identity=FakeIdentity(color="black"))
+    assert p._label_for("black") == "Black - you"
+
+
+def test_the_other_seat_shows_the_opponents_username_once_seated():
+    p = panel(identity=FakeIdentity(color="black", roster={"white": "yael", "black": None}))
+    assert p._label_for("white") == "White - yael"
+
+
+def test_an_unseated_color_falls_back_to_the_configured_name():
+    p = panel(identity=FakeIdentity(color="white", roster={"white": None, "black": None}))
+    assert p._label_for("black") == "Black"
+
+
+def test_a_spectator_sees_no_you_label_but_still_sees_both_usernames():
+    p = panel(identity=FakeIdentity(color=None, roster={"white": "yael", "black": "alice"}))
+    assert p._label_for("white") == "White - yael"
+    assert p._label_for("black") == "Black - alice"

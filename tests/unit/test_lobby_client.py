@@ -1,7 +1,7 @@
 """LobbyClient: the client's pre-game state, updated from the socket thread and waited on from the
 main/lobby thread — see client/lobby_client.py."""
 from kongfuchess.client.lobby_client import LobbyClient
-from kongfuchess.protocol.messages import ErrorFrame, LoginReply, RoomAssigned
+from kongfuchess.protocol.messages import ErrorFrame, LoginReply, RoomAssigned, RoomRoster
 
 
 def test_login_reply_records_success_and_the_rating():
@@ -39,6 +39,12 @@ def test_an_error_after_login_fails_the_room_wait_instead():
     lobby.on_error(ErrorFrame("no_such_room"))
     assert lobby.last_error == "no_such_room"
     assert lobby.wait_for_room(0) is True
+
+
+def test_room_roster_records_both_seats():
+    lobby = LobbyClient()
+    lobby.on_room_roster(RoomRoster("alice", None))
+    assert lobby.roster == {"white": "alice", "black": None}
 
 
 def test_request_room_resets_state_for_a_fresh_attempt():
