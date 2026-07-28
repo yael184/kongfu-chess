@@ -18,7 +18,8 @@ from dataclasses import dataclass
 from kongfuchess.protocol import codec
 from kongfuchess.protocol.errors import NO_SUCH_ROOM, NOT_IN_A_ROOM
 from kongfuchess.protocol.messages import (CancelRequest, CreateRoomRequest, ErrorFrame,
-                                           JoinRoomRequest, LoginReply, MatchTimeout, PlayRequest)
+                                           JoinRoomRequest, ListRoomsRequest, LoginReply,
+                                           MatchTimeout, PlayRequest, RoomsList)
 
 
 @dataclass
@@ -47,6 +48,7 @@ class Lobby:
             CancelRequest: self._on_cancel,
             CreateRoomRequest: self._on_create,
             JoinRoomRequest: self._on_join,
+            ListRoomsRequest: self._on_list_rooms,
         }
 
     # --- authentication (once per connection, before any room exists) ------------------------
@@ -125,6 +127,10 @@ class Lobby:
             await identity.connection.send(codec.encode(ErrorFrame(NO_SUCH_ROOM)))
             return
         await self._seat(identity, room)
+
+    async def _on_list_rooms(self, identity, message):
+        rooms = [{"room_id": room.id, **room.orchestrator.roster()} for room in self._rooms.rooms()]
+        await identity.connection.send(codec.encode(RoomsList(rooms)))
 
     async def _seat(self, identity, room):
         session = await room.orchestrator.join(identity.connection, identity.username,

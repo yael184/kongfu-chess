@@ -11,6 +11,7 @@ class LobbyClient:
     def __init__(self):
         self._login_event = threading.Event()
         self._room_event = threading.Event()
+        self._rooms_event = threading.Event()
         self.login_ok = None
         self.elo = None
         self.room_id = None
@@ -18,6 +19,7 @@ class LobbyClient:
         self.roster = {"white": None, "black": None}
         self.match_timed_out = False
         self.last_error = None
+        self.rooms = ()
 
     # --- inbound, called on the socket thread ------------------------------------------------
     def on_login_reply(self, message):
@@ -47,6 +49,10 @@ class LobbyClient:
         else:
             self._room_event.set()
 
+    def on_rooms_list(self, message):
+        self.rooms = tuple(message.rooms)
+        self._rooms_event.set()
+
     # --- outbound-side waits, called on the main/lobby thread --------------------------------
     def wait_for_login(self, timeout_s) -> bool:
         return self._login_event.wait(timeout_s)
@@ -59,3 +65,10 @@ class LobbyClient:
 
     def wait_for_room(self, timeout_s) -> bool:
         return self._room_event.wait(timeout_s)
+
+    def request_rooms(self):
+        """Call right before sending a ListRoomsRequest, to reset the wait for its reply."""
+        self._rooms_event.clear()
+
+    def wait_for_rooms(self, timeout_s) -> bool:
+        return self._rooms_event.wait(timeout_s)

@@ -10,7 +10,8 @@ the first StateFrame before starting the loop guarantees the renderer never draw
 import logging
 
 from kongfuchess.client.home_screen import CREATE_ROOM, JOIN_ROOM, PLAY, prompt_lobby_action
-from kongfuchess.protocol.messages import CreateRoomRequest, JoinRoomRequest, PlayRequest
+from kongfuchess.protocol.messages import (CreateRoomRequest, JoinRoomRequest, ListRoomsRequest,
+                                           PlayRequest)
 
 # One request type per lobby menu choice (client/home_screen.PLAY/CREATE_ROOM/JOIN_ROOM) — the only
 # place those two vocabularies (menu action -> wire request) are tied together.
@@ -62,11 +63,21 @@ class ClientApp:
                      else "Logged in")
         return True
 
+    def _list_rooms(self):
+        """The open rooms right now, for the lobby menu — an empty tuple (never a hang) if the
+        server doesn't answer in time."""
+        self._lobby.request_rooms()
+        self._ws_client.send(ListRoomsRequest())
+        if not self._lobby.wait_for_rooms(self._timeout):
+            self._log.warning("no room list within %ss; showing none", self._timeout)
+            return ()
+        return self._lobby.rooms
+
     def _enter_room(self) -> bool:
         """Menu -> send the matching request -> wait for RoomAssigned, re-prompting on a timed-out
         match or a rejected create/join (e.g. no such room) instead of giving up outright."""
         while True:
-            action, room_id = self._prompt_lobby_action()
+            action, room_id = self._prompt_lobby_action(rooms=self._list_rooms())
             self._lobby.request_room()
             self._ws_client.send(_REQUEST_FOR[action](room_id))
             # A "Play" wait spans the server's own matchmaking timeout plus network slack; create/join

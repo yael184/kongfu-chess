@@ -52,3 +52,40 @@ def test_an_invalid_choice_reasks():
                                           output_fn=outputs.append)
     assert (action, room_id) == (PLAY, None)
     assert any("1, 2, or 3" in str(line) for line in outputs)
+
+
+# --- the open-room list (Branch: feat/room-list) ------------------------------------------------
+_ROOM = {"room_id": "ABC123", "white": "alice", "black": None, "spectators": 0}
+_FULL_ROOM = {"room_id": "XYZ999", "white": "bob", "black": "carol", "spectators": 2}
+
+
+def test_an_empty_room_list_prints_the_no_open_rooms_message():
+    outputs = []
+    prompt_lobby_action(input_fn=lambda prompt: "1", output_fn=outputs.append, rooms=())
+    assert any("no open rooms" in str(line).lower() for line in outputs)
+
+
+def test_the_room_list_is_printed_before_the_prompt_when_rooms_exist():
+    outputs = []
+    prompt_lobby_action(input_fn=lambda prompt: "1", output_fn=outputs.append, rooms=(_ROOM,))
+    assert any("ABC123" in str(line) and "alice" in str(line) for line in outputs)
+
+
+def test_a_full_room_is_labeled_full_in_the_list():
+    outputs = []
+    prompt_lobby_action(input_fn=lambda prompt: "1", output_fn=outputs.append, rooms=(_FULL_ROOM,))
+    assert any("FULL" in str(line) and "XYZ999" in str(line) for line in outputs)
+
+
+def test_choosing_a_room_by_its_list_number_returns_that_rooms_id():
+    inputs = iter(["3", "1"])
+    action, room_id = prompt_lobby_action(input_fn=lambda prompt: next(inputs),
+                                          output_fn=lambda *_: None, rooms=(_ROOM, _FULL_ROOM))
+    assert (action, room_id) == (JOIN_ROOM, "ABC123")
+
+
+def test_typing_a_room_id_still_works_when_a_list_is_shown():
+    inputs = iter(["3", "  zz9999  "])
+    action, room_id = prompt_lobby_action(input_fn=lambda prompt: next(inputs),
+                                          output_fn=lambda *_: None, rooms=(_ROOM,))
+    assert (action, room_id) == (JOIN_ROOM, "ZZ9999")

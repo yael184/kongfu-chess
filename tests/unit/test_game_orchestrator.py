@@ -134,7 +134,7 @@ def test_bus_events_published_during_a_tick_are_forwarded_to_the_room():
     assert any(e.kind == GameStarted.__name__ for e in events)
 
 
-# --- roster (Branch: feat/panel-shows-identity) -------------------------------------------------
+# --- roster (Branches: feat/panel-shows-identity, feat/room-list) -------------------------------
 def test_roster_of_a_fresh_room_has_empty_seats():
     orch = _orchestrator()
     assert orch.roster() == {"white": None, "black": None, "spectators": 0}

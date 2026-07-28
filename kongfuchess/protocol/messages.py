@@ -67,6 +67,13 @@ class JoinRoomRequest:
     room_id: str
 
 
+@dataclass(frozen=True)
+class ListRoomsRequest:
+    """Ask the lobby for every currently open room, so a player can pick one instead of typing an
+    id blindly."""
+    TYPE = "list_rooms"
+
+
 # --- server -> client ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class LoginReply:
@@ -140,6 +147,15 @@ class RoomRoster:
 
 
 @dataclass(frozen=True)
+class RoomsList:
+    """Every currently open room, so a player can pick one instead of typing an id blindly. Each
+    entry is a JSON-native dict: {"room_id", "white", "black", "spectators"} — "white"/"black" are
+    the seated username or None, matching GameOrchestrator.roster()."""
+    TYPE = "rooms_list"
+    rooms: list = field(default_factory=list)
+
+
+@dataclass(frozen=True)
 class ErrorFrame:
     """A protocol-level failure, carrying one of protocol.errors' codes."""
     TYPE = "error"
@@ -149,7 +165,7 @@ class ErrorFrame:
 # Every message type, for the codec's registry. Adding a message is adding it here.
 ALL_MESSAGES = (
     LoginRequest, MoveCommand, JumpCommand, LegalMovesQuery,
-    PlayRequest, CancelRequest, CreateRoomRequest, JoinRoomRequest,
+    PlayRequest, CancelRequest, CreateRoomRequest, JoinRoomRequest, ListRoomsRequest,
     LoginReply, MoveAck, LegalMovesReply, StateFrame, EventFrame, RoomAssigned, MatchTimeout,
-    RoomRoster, ErrorFrame,
+    RoomRoster, RoomsList, ErrorFrame,
 )

@@ -1,7 +1,7 @@
 """LobbyClient: the client's pre-game state, updated from the socket thread and waited on from the
 main/lobby thread — see client/lobby_client.py."""
 from kongfuchess.client.lobby_client import LobbyClient
-from kongfuchess.protocol.messages import ErrorFrame, LoginReply, RoomAssigned, RoomRoster
+from kongfuchess.protocol.messages import ErrorFrame, LoginReply, RoomAssigned, RoomRoster, RoomsList
 
 
 def test_login_reply_records_success_and_the_rating():
@@ -54,3 +54,19 @@ def test_request_room_resets_state_for_a_fresh_attempt():
     assert lobby.match_timed_out is False
     assert lobby.last_error is None
     assert lobby.wait_for_room(0) is False   # the event was cleared; nothing has replied yet
+
+
+def test_rooms_list_records_the_rooms_and_wakes_the_wait():
+    lobby = LobbyClient()
+    canned = [{"room_id": "ABC123", "white": "alice", "black": None, "spectators": 0}]
+    lobby.on_rooms_list(RoomsList(canned))
+    assert lobby.rooms == tuple(canned)
+    assert lobby.wait_for_rooms(0) is True
+
+
+def test_request_rooms_resets_state_for_a_fresh_attempt():
+    lobby = LobbyClient()
+    lobby.on_rooms_list(RoomsList([{"room_id": "ABC123"}]))
+    lobby.request_rooms()
+    assert lobby.wait_for_rooms(0) is False   # the event was cleared; nothing has replied yet
+    assert lobby.rooms == ({"room_id": "ABC123"},)   # the stale list stays until a fresh reply
