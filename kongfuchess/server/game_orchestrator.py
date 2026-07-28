@@ -15,7 +15,7 @@ import logging
 from kongfuchess.protocol import codec
 from kongfuchess.protocol.errors import NOT_YOUR_PIECE, SPECTATOR
 from kongfuchess.protocol.messages import (ErrorFrame, JumpCommand, LegalMovesQuery, LegalMovesReply,
-                                           MoveAck, MoveCommand, RoomAssigned, StateFrame)
+                                           MoveAck, MoveCommand, RoomAssigned, RoomRoster, StateFrame)
 from kongfuchess.server.session import Session
 
 # Seats in the order players fill them: the first to join is white, the second black, the rest watch.
@@ -49,12 +49,26 @@ class GameOrchestrator:
                        session.id, color or "spectator")
         await session.send(codec.encode(RoomAssigned(self._room_id, color)))
         await session.send(codec.encode(StateFrame(codec.build_state(self._engine))))
+        await self._broadcast_roster()
         return session
 
     async def leave(self, session):
         if session in self._sessions:
             self._sessions.remove(session)
             self._log.info("leave room=%s session=%s", self._room_id, session.id)
+            await self._broadcast_roster()
+
+    def roster(self) -> dict:
+        """Who is seated right now: the username in each seat (None if still empty), plus how many
+        are watching. The one public window onto `_sessions` besides join/leave."""
+        seats = {color: None for color in _SEATS}
+        spectators = 0
+        for session in self._sessions:
+            if session.is_spectator:
+                spectators += 1
+            else:
+                seats[session.color] = session.username
+        return {**seats, "spectators": spectators}
 
     # --- inbound commands (thin handlers: authorize -> one engine call -> reply) --------------
     async def handle(self, session, message):
@@ -115,6 +129,10 @@ class GameOrchestrator:
         events, self._pending_events = self._pending_events, []
         for event in events:
             await self._broadcast(codec.encode(codec.encode_event(event)))
+
+    async def _broadcast_roster(self):
+        roster = self.roster()
+        await self._broadcast(codec.encode(RoomRoster(roster["white"], roster["black"])))
 
     async def _broadcast(self, frame):
         for session in list(self._sessions):

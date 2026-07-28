@@ -18,7 +18,7 @@ from kongfuchess.protocol import codec
 from kongfuchess.protocol.errors import ProtocolError
 from kongfuchess.protocol.messages import (ErrorFrame, EventFrame, LegalMovesReply, LoginReply,
                                            LoginRequest, MatchTimeout, MoveAck, RoomAssigned,
-                                           StateFrame)
+                                           RoomRoster, StateFrame)
 
 
 class WsClient:
@@ -43,6 +43,7 @@ class WsClient:
             LoginReply: self._lobby.on_login_reply,
             RoomAssigned: self._lobby.on_room_assigned,
             MatchTimeout: self._lobby.on_match_timeout,
+            RoomRoster: self._lobby.on_room_roster,
             ErrorFrame: self._lobby.on_error,
         }
 

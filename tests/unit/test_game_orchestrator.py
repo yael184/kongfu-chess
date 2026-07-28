@@ -15,7 +15,8 @@ from kongfuchess.bus.events import GameStarted
 from kongfuchess.composition import app_factory
 from kongfuchess.protocol import codec
 from kongfuchess.protocol.errors import NOT_YOUR_PIECE, SPECTATOR
-from kongfuchess.protocol.messages import ErrorFrame, EventFrame, MoveAck, MoveCommand, RoomAssigned, StateFrame
+from kongfuchess.protocol.messages import (ErrorFrame, EventFrame, MoveAck, MoveCommand, RoomAssigned,
+                                           RoomRoster, StateFrame)
 
 
 class FakeConn:
@@ -59,7 +60,7 @@ def test_a_new_player_gets_a_room_assignment_then_the_current_state():
     orch = _orchestrator()
     conn = FakeConn()
     asyncio.run(orch.join(conn, "alice"))
-    assert _types(conn) == [RoomAssigned, StateFrame]
+    assert _types(conn) == [RoomAssigned, StateFrame, RoomRoster]
     assert conn.sent[0].room_id == "R1"
     assert conn.sent[0].color == "white"
 
@@ -131,6 +132,51 @@ def test_bus_events_published_during_a_tick_are_forwarded_to_the_room():
     asyncio.run(scenario())
     events = [m for m in conn.sent if isinstance(m, EventFrame)]
     assert any(e.kind == GameStarted.__name__ for e in events)
+
+
+# --- roster (Branch: feat/panel-shows-identity) -------------------------------------------------
+def test_roster_of_a_fresh_room_has_empty_seats():
+    orch = _orchestrator()
+    assert orch.roster() == {"white": None, "black": None, "spectators": 0}
+
+
+def test_roster_reports_seat_usernames_and_spectator_count():
+    orch = _orchestrator()
+
+    async def scenario():
+        await orch.join(FakeConn(), "alice")
+        await orch.join(FakeConn(), "bob")
+        await orch.join(FakeConn(), "carol")   # spectator
+
+    asyncio.run(scenario())
+    assert orch.roster() == {"white": "alice", "black": "bob", "spectators": 1}
+
+
+def test_a_second_join_broadcasts_the_updated_roster_to_the_first_player():
+    orch = _orchestrator()
+    alice_conn = FakeConn()
+
+    async def scenario():
+        await orch.join(alice_conn, "alice")
+        await orch.join(FakeConn(), "bob")
+
+    asyncio.run(scenario())
+    rosters = [m for m in alice_conn.sent if isinstance(m, RoomRoster)]
+    assert rosters[-1] == RoomRoster("alice", "bob")
+
+
+def test_a_leave_broadcasts_the_updated_roster_to_the_remaining_player():
+    orch = _orchestrator()
+    alice_conn = FakeConn()
+
+    async def scenario():
+        await orch.join(alice_conn, "alice")
+        black_session = await orch.join(FakeConn(), "bob")
+        await orch.leave(black_session)
+
+    asyncio.run(scenario())
+    rosters = [m for m in alice_conn.sent if isinstance(m, RoomRoster)]
+    assert rosters[-1] == RoomRoster("alice", None)
 
 
 def test_leave_removes_the_session_from_future_broadcasts():

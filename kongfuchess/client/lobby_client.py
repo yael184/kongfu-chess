@@ -15,6 +15,7 @@ class LobbyClient:
         self.elo = None
         self.room_id = None
         self.color = None
+        self.roster = {"white": None, "black": None}
         self.match_timed_out = False
         self.last_error = None
 
@@ -32,6 +33,11 @@ class LobbyClient:
     def on_match_timeout(self, message):
         self.match_timed_out = True
         self._room_event.set()
+
+    def on_room_roster(self, message):
+        """Not part of the login/room handshake — no Event to wake, the panel just reads whatever
+        is current each frame (the same pull style as the score/moves-log observers)."""
+        self.roster = {"white": message.white, "black": message.black}
 
     def on_error(self, message):
         self.last_error = message.code

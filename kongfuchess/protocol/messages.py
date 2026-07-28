@@ -130,6 +130,16 @@ class MatchTimeout:
 
 
 @dataclass(frozen=True)
+class RoomRoster:
+    """Who is seated in a room right now: the username in each seat, or None if it's still empty.
+    Broadcast to everyone already in the room whenever a join or a leave changes it, so a player who
+    was seated first still learns who joined after them."""
+    TYPE = "room_roster"
+    white: object
+    black: object
+
+
+@dataclass(frozen=True)
 class ErrorFrame:
     """A protocol-level failure, carrying one of protocol.errors' codes."""
     TYPE = "error"
@@ -141,5 +151,5 @@ ALL_MESSAGES = (
     LoginRequest, MoveCommand, JumpCommand, LegalMovesQuery,
     PlayRequest, CancelRequest, CreateRoomRequest, JoinRoomRequest,
     LoginReply, MoveAck, LegalMovesReply, StateFrame, EventFrame, RoomAssigned, MatchTimeout,
-    ErrorFrame,
+    RoomRoster, ErrorFrame,
 )
