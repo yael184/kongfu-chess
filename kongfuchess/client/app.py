@@ -22,13 +22,14 @@ _REQUEST_FOR = {
 
 
 class ClientApp:
-    def __init__(self, ws_client, proxy, lobby_client, game_loop, connect_timeout_ms,
+    def __init__(self, ws_client, proxy, lobby_client, game_loop, controller, connect_timeout_ms,
                 match_timeout_ms, prompt_lobby_action=prompt_lobby_action, output_fn=print,
                 logger=None):
         self._ws_client = ws_client
         self._proxy = proxy
         self._lobby = lobby_client
         self._game_loop = game_loop
+        self._controller = controller
         self._timeout = connect_timeout_ms / 1000
         self._match_timeout = match_timeout_ms / 1000
         self._prompt_lobby_action = prompt_lobby_action
@@ -41,6 +42,7 @@ class ClientApp:
             return
         if not self._enter_room():
             return
+        self._controller.set_my_color(self._lobby.color)
         if not self._proxy.wait_for_state(self._timeout):
             self._log.error("no initial state from the server within %ss — is it running?",
                             self._timeout)

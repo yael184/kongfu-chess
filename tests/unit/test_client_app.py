@@ -45,9 +45,18 @@ class FakeGameLoop:
         self.ran = True
 
 
-def _app(ws_client, lobby, action, room_id=None, proxy=None, game_loop=None, output_fn=None):
+class FakeController:
+    def __init__(self):
+        self.my_color_calls = []
+
+    def set_my_color(self, color):
+        self.my_color_calls.append(color)
+
+
+def _app(ws_client, lobby, action, room_id=None, proxy=None, game_loop=None, controller=None,
+         output_fn=None):
     return ClientApp(ws_client, proxy or FakeProxy(), lobby, game_loop or FakeGameLoop(),
-                     connect_timeout_ms=100, match_timeout_ms=100,
+                     controller or FakeController(), connect_timeout_ms=100, match_timeout_ms=100,
                      prompt_lobby_action=lambda: (action, room_id),
                      output_fn=output_fn or (lambda *_: None))
 
@@ -146,3 +155,47 @@ def test_no_initial_state_from_the_server_never_starts_the_game_loop():
     game_loop = FakeGameLoop()
     _app(ws_client, lobby, PLAY, proxy=FakeProxy(has_state=False), game_loop=game_loop).run()
     assert not game_loop.ran
+
+
+# --- restricting the controller to the seated color ---
+def test_being_seated_white_restricts_the_controller_to_white():
+    lobby = LobbyClient()
+    ws_client = FakeWsClient(lobby)
+    controller = FakeController()
+    _app(ws_client, lobby, CREATE_ROOM, controller=controller).run()
+    assert controller.my_color_calls == ["white"]
+
+
+def test_being_seated_black_restricts_the_controller_to_black():
+    lobby = LobbyClient()
+    ws_client = FakeWsClient(lobby)
+    controller = FakeController()
+    _app(ws_client, lobby, JOIN_ROOM, room_id="ABC123", controller=controller).run()
+    assert controller.my_color_calls == ["black"]
+
+
+def test_a_spectator_restricts_the_controller_to_no_color():
+    lobby = LobbyClient()
+
+    class SpectatorWsClient(FakeWsClient):
+        def send(self, message):
+            self.sent.append(message)
+            self._lobby.on_room_assigned(RoomAssigned(self._room_id, None))
+
+    ws_client = SpectatorWsClient(lobby)
+    controller = FakeController()
+    _app(ws_client, lobby, PLAY, controller=controller).run()
+    assert controller.my_color_calls == [None]
+
+
+def test_a_failed_login_never_touches_the_controller():
+    lobby = LobbyClient()
+
+    class RejectingWsClient(FakeWsClient):
+        def start(self):
+            self.started = True
+            self._lobby.on_error(ErrorFrame("unauthenticated"))
+
+    controller = FakeController()
+    _app(RejectingWsClient(lobby), lobby, PLAY, controller=controller).run()
+    assert controller.my_color_calls == []

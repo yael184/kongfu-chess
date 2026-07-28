@@ -1,6 +1,10 @@
 # input/controller.py
 from dataclasses import dataclass
 
+# Sentinel default for `Controller.my_color`, distinct from a real color string or None (a
+# spectator, who owns no color) — "no restriction at all," the hot-seat/text-surface behavior.
+_UNRESTRICTED = object()
+
 
 @dataclass(frozen=True)
 class ClickOutcome:
@@ -23,20 +27,32 @@ class Controller:
     never consults the rules; bounds and occupancy are read from GameEngine.snapshot().
 
     Selection policy:
-      - First click: ignore clicks outside the board and clicks on empty cells; otherwise select.
+      - First click: ignore clicks outside the board, clicks on empty cells, and (when restricted
+        to a color) clicks on a piece that isn't that color; otherwise select.
       - Second click on a same-color piece: switch the selection to it (no command).
       - Second click, inside the board: send request_move and clear the selection (legal or not).
       - Second click, outside the board: cancel the selection and send no command.
+
+    `my_color` restricts which color a first click may select — a wire color string ("white"/
+    "black") for a seated networked player, or None to block every selection (a spectator, who
+    owns no color). Left at its default, nothing is restricted: the hot-seat GUI and the text
+    surface have no "own color" and must keep selecting either side.
     """
 
-    def __init__(self, engine, mapper):
+    def __init__(self, engine, mapper, my_color=_UNRESTRICTED):
         self._engine = engine
         self._mapper = mapper
         self._selected = None
+        self._my_color = my_color
 
     @property
     def selected(self):
         return self._selected
+
+    def set_my_color(self, color):
+        """Restrict future first clicks to `color` (a wire color string, or None for no color at
+        all). Called once a networked client learns its seat, before the render loop starts."""
+        self._my_color = color
 
     def handle_click(self, x: int, y: int) -> ClickOutcome:
         """Handle a click; returns a ClickOutcome (its `result`/`target` are None unless a move was
@@ -54,8 +70,11 @@ class Controller:
     def _handle_first_click(self, cell, snapshot):
         if not snapshot.is_within_bounds(cell):
             return ClickOutcome()             # outside-board click ignored when nothing is selected
-        if snapshot.piece_at(cell) is None:
+        piece = snapshot.piece_at(cell)
+        if piece is None:
             return ClickOutcome()             # ignore first clicks on empty cells
+        if self._my_color is not _UNRESTRICTED and piece.color.value != self._my_color:
+            return ClickOutcome()             # not your piece to select (or you own no color at all)
         self._selected = cell                 # select this cell as the move source
         return ClickOutcome()
 

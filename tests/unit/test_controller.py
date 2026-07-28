@@ -11,8 +11,8 @@ def snapshot(width, height, placements=None, game_over=False):
     return GameSnapshot(BoardSnapshot(width, height, placements or {}), game_over)
 
 
-def rook_at(row, col):
-    return Piece(id="r", color=Color.WHITE, kind=PieceKind.ROOK, cell=Position(row, col))
+def rook_at(row, col, color=Color.WHITE):
+    return Piece(id="r", color=color, kind=PieceKind.ROOK, cell=Position(row, col))
 
 
 class FakeEngine:
@@ -131,6 +131,57 @@ def test_clicking_a_same_color_piece_switches_the_selection():
     controller.handle_click(250, 50)     # (0,2) is same-color -> switch selection, no move
     assert controller.selected == Position(0, 2)
     assert engine.requests == []
+
+
+# --- ownership restriction ---
+def test_first_click_on_an_enemy_piece_is_ignored_when_restricted_to_a_color():
+    engine = FakeEngine(snapshot(3, 3, {Position(0, 0): rook_at(0, 0, Color.BLACK)}))
+    controller = Controller(engine, BoardMapper(cell_size=100), my_color="white")
+    controller.handle_click(50, 50)      # (0,0), a black rook
+    assert controller.selected is None
+    assert engine.requests == []
+
+
+def test_first_click_on_an_own_color_piece_still_selects_when_restricted():
+    engine = FakeEngine(snapshot(3, 3, {Position(0, 0): rook_at(0, 0, Color.WHITE)}))
+    controller = Controller(engine, BoardMapper(cell_size=100), my_color="white")
+    controller.handle_click(50, 50)
+    assert controller.selected == Position(0, 0)
+
+
+def test_restricting_to_none_blocks_every_selection_for_a_spectator():
+    placements = {Position(0, 0): rook_at(0, 0, Color.WHITE), Position(2, 2): rook_at(2, 2, Color.BLACK)}
+    engine = FakeEngine(snapshot(3, 3, placements))
+    controller = Controller(engine, BoardMapper(cell_size=100), my_color=None)
+    controller.handle_click(50, 50)
+    assert controller.selected is None
+    controller.handle_click(250, 250)
+    assert controller.selected is None
+
+
+def test_set_my_color_changes_future_clicks():
+    placements = {Position(0, 0): rook_at(0, 0, Color.WHITE), Position(2, 2): rook_at(2, 2, Color.BLACK)}
+    engine = FakeEngine(snapshot(3, 3, placements))
+    controller = Controller(engine, BoardMapper(cell_size=100))
+    controller.handle_click(50, 50)       # unrestricted: selects the white rook
+    assert controller.selected == Position(0, 0)
+    controller.handle_click(500, 500)     # cancel via an outside-board click, back to no selection
+    controller.set_my_color("black")
+    controller.handle_click(50, 50)       # now restricted to black: the white rook is ignored
+    assert controller.selected is None
+    controller.handle_click(250, 250)     # the black rook still selects
+    assert controller.selected == Position(2, 2)
+
+
+def test_default_controller_stays_unrestricted():
+    placements = {Position(0, 0): rook_at(0, 0, Color.WHITE), Position(2, 2): rook_at(2, 2, Color.BLACK)}
+    engine = FakeEngine(snapshot(3, 3, placements))
+    controller = Controller(engine, BoardMapper(cell_size=100))
+    controller.handle_click(50, 50)
+    assert controller.selected == Position(0, 0)
+    controller.handle_click(500, 500)     # cancel
+    controller.handle_click(250, 250)
+    assert controller.selected == Position(2, 2)
 
 
 # --- jump ---

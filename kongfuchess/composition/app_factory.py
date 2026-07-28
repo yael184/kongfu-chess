@@ -304,7 +304,8 @@ def build_client_app(cfg, username, password, window_title) -> ClientApp:
     game_loop = GameLoop(proxy, controller, build_board_view(cfg, panel), Cv2Renderer(window_title),
                          move_feedback=MoveFeedback(cfg.rejection_flash_ms))
     match_timeout_ms = cfg.matchmaking.timeout_ms if cfg.matchmaking is not None else net.connect_timeout_ms
-    return ClientApp(ws_client, proxy, lobby_client, game_loop, net.connect_timeout_ms, match_timeout_ms)
+    return ClientApp(ws_client, proxy, lobby_client, game_loop, controller, net.connect_timeout_ms,
+                     match_timeout_ms)
 
 
 def configure_logging(logging_config, side):
