@@ -107,6 +107,20 @@ class RatingConfig:
 
 
 @dataclass(frozen=True)
+class MatchmakingConfig:
+    """The "Play" queue: the +-rating window an opponent must fall in, and how long to search."""
+    rating_window: int
+    timeout_ms: int
+
+
+@dataclass(frozen=True)
+class RoomsConfig:
+    """Custom-room ids: how long they are and which characters they are drawn from."""
+    id_length: int
+    id_alphabet: str
+
+
+@dataclass(frozen=True)
 class GameConfig:
     """The game's tunables, loaded from config.toml.
 
@@ -129,6 +143,8 @@ class GameConfig:
     database: DatabaseConfig = None
     auth: AuthConfig = None
     rating: RatingConfig = None
+    matchmaking: MatchmakingConfig = None
+    rooms: RoomsConfig = None
 
 
 def load(path=None) -> GameConfig:
@@ -155,7 +171,23 @@ def load(path=None) -> GameConfig:
         database=_database_config(data.get("database")),
         auth=_auth_config(data.get("auth")),
         rating=_rating_config(data.get("rating")),
+        matchmaking=_matchmaking_config(data.get("matchmaking")),
+        rooms=_rooms_config(data.get("rooms")),
     )
+
+
+def _matchmaking_config(entry) -> "MatchmakingConfig":
+    if entry is None:
+        return None
+    return MatchmakingConfig(rating_window=entry.get("rating_window", 100),
+                             timeout_ms=entry.get("timeout_ms", 60000))
+
+
+def _rooms_config(entry) -> "RoomsConfig":
+    if entry is None:
+        return None
+    return RoomsConfig(id_length=entry.get("id_length", 6),
+                       id_alphabet=entry.get("id_alphabet", "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"))
 
 
 def _logging_config(entry) -> "LoggingConfig":

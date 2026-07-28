@@ -10,10 +10,11 @@ time**, pieces **rest** after acting, and pieces that meet in flight resolve thr
 > moves, post-move/post-jump cooldown, the collision model, jump/dodge, pawn two-step, promotion,
 > a configurable victory condition, the OpenCV GUI (gliding pieces, animations, resizable window),
 > a side panel with player names, live score and a moves log, and a **client/server split over
-> WebSockets** with **SQLite authentication** (an authoritative server + lightweight clients,
-> username/password login, salted password hashing and Elo ratings — Phases 2–3 of
-> [SERVER_REFACTOR_PLAN.md](SERVER_REFACTOR_PLAN.md)). **Not yet** implemented: matchmaking, rooms,
-> and disconnect handling (Phases 4–5).
+> WebSockets** with **SQLite authentication** and **matchmaking + rooms** (an authoritative server +
+> lightweight clients, username/password login, salted password hashing, Elo ratings, a "Play" queue
+> matched by rating and custom rooms joined by id — Phases 2–4 of
+> [SERVER_REFACTOR_PLAN.md](SERVER_REFACTOR_PLAN.md)). **Not yet** implemented: disconnect handling
+> (Phase 5).
 
 ## Installation
 
@@ -54,23 +55,33 @@ The art lives under `kongfuchess/assets/` and is entirely config-driven
 ### Networked play (client / server)
 
 The same game runs split across an authoritative server and one or more clients over WebSockets
-(needs `websockets`, installed with the dev requirements). Start the server, then two clients — the
-first to connect is **White**, the second **Black**, and any further clients are **spectators**:
+(needs `websockets`, installed with the dev requirements):
 
 ```bash
 python -m kongfuchess.server                    # authoritative server (address in [network])
-python -m kongfuchess.client                    # a client — asks for username + password in the shell
+python -m kongfuchess.client                    # a client — username + password, then a lobby menu
 ```
 
 Each client logs in with a **username and password** in the shell; the server authenticates them
 against a **SQLite** database (`[database].path`), registering a first-seen username and hashing the
-password with salted PBKDF2. Every player has an **Elo rating** starting at 1200. Each client then
-renders exactly the state the server broadcasts and only sends what you click; the server is the sole
-validator (clients contain no chess). Both sides write logs under `[logging].dir` (`server.log` /
-`client.log`). Address, tick rate, database, hashing and rating settings live in
-`[network]`/`[database]`/`[auth]`/`[rating]` in [config.toml](kongfuchess/config.toml). This is
-through Phase 3 of a five-phase plan ([SERVER_REFACTOR_PLAN.md](SERVER_REFACTOR_PLAN.md)); matchmaking
-+ rooms and disconnect handling come next.
+password with salted PBKDF2. Every player has an **Elo rating** starting at 1200.
+
+After logging in, a client picks how to start playing:
+
+1. **Play** — join a matchmaking queue; the server pairs you with another waiting player whose rating
+   is within `[matchmaking].rating_window`, or tells you no opponent was found after
+   `[matchmaking].timeout_ms`.
+2. **Create a room** — get a fresh room with a short id (shown on screen) to share with an opponent.
+3. **Join a room** — enter a room id someone else created.
+
+Within a room, the first player seated is **White**, the second **Black**, and any further joiners are
+**spectators** — each room runs its own independent game, so many pairs can play at once. A client then
+renders exactly the state its room's server broadcasts and only sends what you click; the server is the
+sole validator (clients contain no chess). Both sides write logs under `[logging].dir` (`server.log` /
+`client.log`). Address, tick rate, database, hashing, rating, matchmaking and room-id settings live in
+`[network]`/`[database]`/`[auth]`/`[rating]`/`[matchmaking]`/`[rooms]` in
+[config.toml](kongfuchess/config.toml). This is through Phase 4 of a five-phase plan
+([SERVER_REFACTOR_PLAN.md](SERVER_REFACTOR_PLAN.md)); disconnect handling comes next.
 
 ### Text surface
 
@@ -172,8 +183,8 @@ project files at the root.
 | [view/](kongfuchess/view/) | The **OpenCV surface**, built to `final_plan.md`'s State/Strategy/Observer/DI design: `sprites/` (`SpriteState`/`AnimatedSprite` + the `SpriteLibrary` asset Strategy), `rendering/` (a `BoardScene` coordinator over `BoardRenderer`/`PieceRenderer`/`OverlayRenderer`/`PanelRenderer`, the `Renderer` port and the resizable `Cv2Renderer`), `events/` (the four bus consumers — score, moves-log, sound and animation observers — subscribed to the engine's bus), and the real-time `GameLoop`. Holds no chess and no timing |
 | [protocol/](kongfuchess/protocol/) | The **wire protocol** shared by server and client (DRY): `version.py`, `errors.py`, the message DTOs (`messages.py`) and the single `codec.py` ((de)serializes messages, game state and forwarded bus events). Neutral — imports only `model`/`bus`, never the engine |
 | [persistence/](kongfuchess/persistence/) | The server's **SQLite user store**: salted PBKDF2 password hashing (`passwords.py`), the `users` schema, and a `UsersRepo` returning immutable `UserRecord`s. Stores and fetches; decides nothing |
-| [server/](kongfuchess/server/) | The **authoritative WebSocket server**: `GameOrchestrator` (**authenticates** on join via `AuthService`, seats White/Black/spectators, validates + applies commands on the injected `GameEngine`, ticks the clock, broadcasts state, forwards events) behind the thin `ServerApp` transport, plus `auth/` and pure Elo `rating.py`. Single-writer on one asyncio loop, no locks |
-| [client/](kongfuchess/client/) | The **lightweight client**: a `RemoteEngineProxy` (satisfies the engine interface from the last state received; asks the server for legal moves — no client-side chess), a `WsClient` (socket on a daemon thread), a `NetBusAdapter` (forwarded events → local bus) and the shell `home_screen` (username + password). Renders through the same `view/` |
+| [server/](kongfuchess/server/) | The **authoritative WebSocket server**: a `Lobby` (authenticates once via `AuthService`, routes Play/Create/Join to a `Matchmaker`/`RoomManager`) in front of many per-room `GameOrchestrator`s (seats White/Black/spectators, validates + applies commands on the injected `GameEngine`, ticks the clock, broadcasts state, forwards events) behind the thin `ServerApp` transport, plus `auth/` and pure Elo `rating.py`. Single-writer on one asyncio loop, no locks |
+| [client/](kongfuchess/client/) | The **lightweight client**: a `RemoteEngineProxy` (satisfies the engine interface from the last state received; asks the server for legal moves — no client-side chess), a `LobbyClient` (block-wait bridge for the login/lobby handshake), a `WsClient` (socket on a daemon thread), a `NetBusAdapter` (forwarded events → local bus) and the shell `home_screen` (username + password, then the Play/Create/Join menu). `ClientApp` runs login → lobby → game. Renders through the same `view/` |
 | [composition/](kongfuchess/composition/) | The composition root — builds and wires everything (text, GUI **and** the client/server/DB split) from a `GameConfig`. The swap point for a different rule set, time model, board or surface |
 | [main.py](kongfuchess/main.py) / [gui.py](kongfuchess/gui.py) / [server](kongfuchess/server/__main__.py) / [client](kongfuchess/client/__main__.py) | The entry points: stdin document (text), a board file + OpenCV window (GUI), and `python -m kongfuchess.server` / `python -m kongfuchess.client` (networked play) |
 | [config.py](kongfuchess/config.py) / [config.toml](kongfuchess/config.toml) | Tunables, **the pieces themselves**, the GUI assets/panel settings, and the `[network]`/`[logging]`/`[database]`/`[auth]`/`[rating]` client-server settings, loaded from an external file |

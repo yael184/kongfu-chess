@@ -42,6 +42,31 @@ class LegalMovesQuery:
     cell: list
 
 
+@dataclass(frozen=True)
+class PlayRequest:
+    """Join the matchmaking queue to be paired with an opponent of similar rating."""
+    TYPE = "play"
+
+
+@dataclass(frozen=True)
+class CancelRequest:
+    """Leave the matchmaking queue (the player gave up waiting)."""
+    TYPE = "cancel"
+
+
+@dataclass(frozen=True)
+class CreateRoomRequest:
+    """Create a new custom room; the creator is seated White."""
+    TYPE = "create_room"
+
+
+@dataclass(frozen=True)
+class JoinRoomRequest:
+    """Join an existing custom room by id (second joiner Black, the rest spectators)."""
+    TYPE = "join_room"
+    room_id: str
+
+
 # --- server -> client ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class LoginReply:
@@ -89,6 +114,22 @@ class EventFrame:
 
 
 @dataclass(frozen=True)
+class RoomAssigned:
+    """The player was seated in a room (via create, join or a match): the room's id and the color
+    they got ("white"/"black", or None for a spectator). A StateFrame follows. The client shows the
+    room id at the top of the screen."""
+    TYPE = "room_assigned"
+    room_id: str
+    color: object
+
+
+@dataclass(frozen=True)
+class MatchTimeout:
+    """Matchmaking gave up: no opponent in range was found within the time limit."""
+    TYPE = "match_timeout"
+
+
+@dataclass(frozen=True)
 class ErrorFrame:
     """A protocol-level failure, carrying one of protocol.errors' codes."""
     TYPE = "error"
@@ -98,5 +139,7 @@ class ErrorFrame:
 # Every message type, for the codec's registry. Adding a message is adding it here.
 ALL_MESSAGES = (
     LoginRequest, MoveCommand, JumpCommand, LegalMovesQuery,
-    LoginReply, MoveAck, LegalMovesReply, StateFrame, EventFrame, ErrorFrame,
+    PlayRequest, CancelRequest, CreateRoomRequest, JoinRoomRequest,
+    LoginReply, MoveAck, LegalMovesReply, StateFrame, EventFrame, RoomAssigned, MatchTimeout,
+    ErrorFrame,
 )

@@ -1,0 +1,148 @@
+"""ClientApp's lobby handshake: log in, run the Play/Create/Join menu, and only then start the game
+loop. A FakeWsClient simulates an instant server round-trip by feeding replies straight back into the
+same (real) LobbyClient, so these tests exercise ClientApp's own decisions with no real sockets or
+threads."""
+from kongfuchess.client.app import ClientApp
+from kongfuchess.client.home_screen import CREATE_ROOM, JOIN_ROOM, PLAY
+from kongfuchess.client.lobby_client import LobbyClient
+from kongfuchess.protocol.messages import (CreateRoomRequest, ErrorFrame, JoinRoomRequest,
+                                           LoginReply, PlayRequest, RoomAssigned)
+
+
+class FakeWsClient:
+    def __init__(self, lobby, elo=1200, room_id="ROOM1"):
+        self._lobby = lobby
+        self._elo = elo
+        self._room_id = room_id
+        self.started = False
+        self.sent = []
+
+    def start(self):
+        self.started = True
+        self._lobby.on_login_reply(LoginReply(None, "ok", self._elo))
+
+    def send(self, message):
+        self.sent.append(message)
+        if isinstance(message, JoinRoomRequest):
+            self._lobby.on_room_assigned(RoomAssigned(message.room_id, "black"))
+        else:
+            self._lobby.on_room_assigned(RoomAssigned(self._room_id, "white"))
+
+
+class FakeProxy:
+    def __init__(self, has_state=True):
+        self._has_state = has_state
+
+    def wait_for_state(self, timeout):
+        return self._has_state
+
+
+class FakeGameLoop:
+    def __init__(self):
+        self.ran = False
+
+    def run(self):
+        self.ran = True
+
+
+def _app(ws_client, lobby, action, room_id=None, proxy=None, game_loop=None, output_fn=None):
+    return ClientApp(ws_client, proxy or FakeProxy(), lobby, game_loop or FakeGameLoop(),
+                     connect_timeout_ms=100, match_timeout_ms=100,
+                     prompt_lobby_action=lambda: (action, room_id),
+                     output_fn=output_fn or (lambda *_: None))
+
+
+def test_play_sends_a_play_request_and_reaches_the_game_loop():
+    lobby = LobbyClient()
+    ws_client = FakeWsClient(lobby)
+    game_loop = FakeGameLoop()
+    _app(ws_client, lobby, PLAY, game_loop=game_loop).run()
+    assert ws_client.started
+    assert isinstance(ws_client.sent[-1], PlayRequest)
+    assert game_loop.ran
+
+
+def test_create_room_sends_a_create_request_and_reports_the_room_id():
+    lobby = LobbyClient()
+    ws_client = FakeWsClient(lobby, room_id="ABCDEF")
+    outputs = []
+    _app(ws_client, lobby, CREATE_ROOM, output_fn=outputs.append).run()
+    assert isinstance(ws_client.sent[-1], CreateRoomRequest)
+    assert any("ABCDEF" in str(line) for line in outputs)
+
+
+def test_join_room_sends_the_typed_room_id_and_gets_seated_black():
+    lobby = LobbyClient()
+    ws_client = FakeWsClient(lobby)
+    _app(ws_client, lobby, JOIN_ROOM, room_id="ABC123").run()
+    assert ws_client.sent[-1] == JoinRoomRequest("ABC123")
+    assert lobby.color == "black"
+
+
+def test_a_failed_login_never_reaches_the_lobby_menu_or_the_game_loop():
+    lobby = LobbyClient()
+
+    class RejectingWsClient(FakeWsClient):
+        def start(self):
+            self.started = True
+            self._lobby.on_error(ErrorFrame("unauthenticated"))
+
+    ws_client = RejectingWsClient(lobby)
+    game_loop = FakeGameLoop()
+    _app(ws_client, lobby, PLAY, game_loop=game_loop).run()
+    assert ws_client.sent == []
+    assert not game_loop.ran
+
+
+def test_a_match_timeout_reprompts_instead_of_giving_up():
+    lobby = LobbyClient()
+
+    class TimeoutOnceWsClient(FakeWsClient):
+        def __init__(self, lobby):
+            super().__init__(lobby)
+            self._first = True
+
+        def send(self, message):
+            self.sent.append(message)
+            if self._first:
+                self._first = False
+                self._lobby.on_match_timeout(object())
+            else:
+                self._lobby.on_room_assigned(RoomAssigned(self._room_id, "white"))
+
+    ws_client = TimeoutOnceWsClient(lobby)
+    game_loop = FakeGameLoop()
+    _app(ws_client, lobby, PLAY, game_loop=game_loop).run()
+    assert len(ws_client.sent) == 2
+    assert game_loop.ran
+
+
+def test_joining_a_nonexistent_room_reprompts_instead_of_giving_up():
+    lobby = LobbyClient()
+
+    class RejectFirstJoinWsClient(FakeWsClient):
+        def __init__(self, lobby):
+            super().__init__(lobby)
+            self._first = True
+
+        def send(self, message):
+            self.sent.append(message)
+            if self._first:
+                self._first = False
+                self._lobby.on_error(ErrorFrame("no_such_room"))
+            else:
+                self._lobby.on_room_assigned(RoomAssigned(self._room_id, "black"))
+
+    ws_client = RejectFirstJoinWsClient(lobby)
+    game_loop = FakeGameLoop()
+    _app(ws_client, lobby, JOIN_ROOM, room_id="NOPE", game_loop=game_loop).run()
+    assert len(ws_client.sent) == 2
+    assert game_loop.ran
+
+
+def test_no_initial_state_from_the_server_never_starts_the_game_loop():
+    lobby = LobbyClient()
+    ws_client = FakeWsClient(lobby)
+    game_loop = FakeGameLoop()
+    _app(ws_client, lobby, PLAY, proxy=FakeProxy(has_state=False), game_loop=game_loop).run()
+    assert not game_loop.ran

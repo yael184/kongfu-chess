@@ -18,6 +18,7 @@ from kongfuchess.bus.event_bus import EventBus
 from kongfuchess.bus.events import (CaptureResolved, GameEnded, GameStarted, MoveResolved,
                                     PromotionResolved)
 from kongfuchess.client.app import ClientApp
+from kongfuchess.client.lobby_client import LobbyClient
 from kongfuchess.client.net_bus_adapter import NetBusAdapter
 from kongfuchess.client.remote_engine import RemoteEngineProxy
 from kongfuchess.client.ws_client import WsClient
@@ -27,6 +28,9 @@ from kongfuchess.input.board_mapper import BoardMapper
 from kongfuchess.persistence.users_repo import UsersRepo
 from kongfuchess.server.auth.auth_service import AuthService
 from kongfuchess.server.game_orchestrator import GameOrchestrator
+from kongfuchess.server.lobby import Lobby
+from kongfuchess.server.matchmaking.matchmaker import Matchmaker
+from kongfuchess.server.rooms.room_manager import RoomManager
 from kongfuchess.server.ws_server import ServerApp
 from kongfuchess.input.controller import Controller
 from kongfuchess.model.effects import EffectApplier
@@ -236,18 +240,37 @@ def build_gui_app(board, cfg, window_title, rules=None,
                     move_feedback=MoveFeedback(cfg.rejection_flash_ms))
 
 
-def build_server_app(board, cfg, rules=None) -> ServerApp:
-    """The authoritative WebSocket server around an already-parsed board.
+def build_game_factory(board_text, cfg, rules=None):
+    """A `room_id -> GameOrchestrator` factory: each room gets its own fresh board (re-parsed from the
+    same starting text) + engine + bus, so many rooms run independently and none share state.
 
-    The engine publishes to a plain bus whose only subscriber is the orchestrator's event forwarder —
-    the score/moves/sound observers live on the *clients*, so the server keeps a bare bus and forwards
-    every event over the wire. The same build_engine as every other surface makes the state.
+    The engine publishes to a plain per-room bus whose only subscriber is the orchestrator's event
+    forwarder — the score/moves/sound observers live on the *clients*, so the server keeps a bare bus
+    and forwards every event over the wire.
     """
-    net = cfg.network
-    bus = EventBus()
-    engine = build_engine(board, cfg, rules, bus=bus)
-    orchestrator = GameOrchestrator(engine, bus, auth_service=build_auth_service(cfg))
-    return ServerApp(net.host, net.port, orchestrator, net.max_message_size, net.tick_interval_ms)
+    parser = build_board_parser(cfg)
+
+    def factory(room_id):
+        board = parser.parse(board_text)
+        bus = EventBus()
+        engine = build_engine(board, cfg, rules, bus=bus)
+        return GameOrchestrator(room_id, engine, bus)
+
+    return factory
+
+
+def build_server_app(board_text, cfg, rules=None) -> ServerApp:
+    """The authoritative WebSocket server: a Lobby (authentication, matchmaking, rooms) in front of
+    many independent rooms, each created fresh from `board_text` by build_game_factory, behind the
+    thin ServerApp transport.
+    """
+    net, matchmaking, rooms_cfg = cfg.network, cfg.matchmaking, cfg.rooms
+    game_factory = build_game_factory(board_text, cfg, rules)
+    room_manager = RoomManager(rooms_cfg.id_length, rooms_cfg.id_alphabet, game_factory)
+    matchmaker = Matchmaker(matchmaking.rating_window, matchmaking.timeout_ms)
+    default_elo = cfg.rating.initial if cfg.rating is not None else 1200
+    lobby = Lobby(build_auth_service(cfg), matchmaker, room_manager, default_elo)
+    return ServerApp(net.host, net.port, lobby, net.max_message_size, net.tick_interval_ms)
 
 
 def build_auth_service(cfg):
@@ -271,7 +294,8 @@ def build_client_app(cfg, username, password, window_title) -> ClientApp:
     net = cfg.network
     bus, panel = build_bus_and_observers(cfg, cfg.white_player, cfg.black_player)
     proxy = RemoteEngineProxy(net.command_ack_timeout_ms)
-    ws_client = WsClient(net.ws_url, username, password, proxy, NetBusAdapter(bus),
+    lobby_client = LobbyClient()
+    ws_client = WsClient(net.ws_url, username, password, proxy, NetBusAdapter(bus), lobby_client,
                          net.max_message_size)
     proxy.bind_sender(ws_client)
 
@@ -279,7 +303,8 @@ def build_client_app(cfg, username, password, window_title) -> ClientApp:
     panel = panel if (cfg.panel_width and cfg.panel_width > 0) else None
     game_loop = GameLoop(proxy, controller, build_board_view(cfg, panel), Cv2Renderer(window_title),
                          move_feedback=MoveFeedback(cfg.rejection_flash_ms))
-    return ClientApp(ws_client, proxy, game_loop, net.connect_timeout_ms)
+    match_timeout_ms = cfg.matchmaking.timeout_ms if cfg.matchmaking is not None else net.connect_timeout_ms
+    return ClientApp(ws_client, proxy, lobby_client, game_loop, net.connect_timeout_ms, match_timeout_ms)
 
 
 def configure_logging(logging_config, side):

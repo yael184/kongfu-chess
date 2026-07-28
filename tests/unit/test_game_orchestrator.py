@@ -2,6 +2,9 @@
 Phase-2 demo contract: first joiner is White, second Black, the rest spectate; a seated player may
 only move their own color; state is broadcast to everyone; and bus events are forwarded to the room.
 
+Authentication moved to the Lobby (see test_lobby.py) — the orchestrator only ever seats an
+already-identified player, so these tests call `join` directly with no password.
+
 Async methods are exercised with asyncio.run inside plain tests, matching the repo's fake-based style
 without a pytest-asyncio dependency."""
 import asyncio
@@ -11,10 +14,8 @@ from kongfuchess.bus.event_bus import EventBus
 from kongfuchess.bus.events import GameStarted
 from kongfuchess.composition import app_factory
 from kongfuchess.protocol import codec
-from kongfuchess.protocol.errors import NOT_YOUR_PIECE, SPECTATOR, UNAUTHENTICATED
-from kongfuchess.protocol.messages import (ErrorFrame, EventFrame, LoginReply, MoveAck, MoveCommand,
-                                           StateFrame)
-from kongfuchess.server.auth.auth_service import AuthResult
+from kongfuchess.protocol.errors import NOT_YOUR_PIECE, SPECTATOR
+from kongfuchess.protocol.messages import ErrorFrame, EventFrame, MoveAck, MoveCommand, RoomAssigned, StateFrame
 
 
 class FakeConn:
@@ -27,23 +28,14 @@ class FakeConn:
         self.sent.append(codec.decode(text))
 
 
-def _orchestrator(auth_service=None):
+def _orchestrator():
     cfg = config.load()
     board = app_factory.build_board_parser(cfg).parse(
         cfg.assets.default_board.read_text(encoding="utf-8"))
     bus = EventBus()
     engine = app_factory.build_engine(board, cfg, bus=bus)
     from kongfuchess.server.game_orchestrator import GameOrchestrator
-    return GameOrchestrator(engine, bus, auth_service=auth_service)
-
-
-class FakeAuth:
-    """Accepts only the password 'right', returning a rating; rejects everything else."""
-
-    def login_or_register(self, username, password):
-        if password == "right":
-            return AuthResult(True, user_id=7, username=username, elo=1234)
-        return AuthResult(False, reason=UNAUTHENTICATED)
+    return GameOrchestrator("R1", engine, bus)
 
 
 def _types(conn):
@@ -54,20 +46,21 @@ def test_players_are_seated_white_then_black_then_spectator():
     orch = _orchestrator()
 
     async def scenario():
-        white = await orch.register(FakeConn(), "alice")
-        black = await orch.register(FakeConn(), "bob")
-        viewer = await orch.register(FakeConn(), "carol")
+        white = await orch.join(FakeConn(), "alice")
+        black = await orch.join(FakeConn(), "bob")
+        viewer = await orch.join(FakeConn(), "carol")
         return white, black, viewer
 
     white, black, viewer = asyncio.run(scenario())
     assert (white.color, black.color, viewer.color) == ("white", "black", None)
 
 
-def test_a_new_player_gets_a_login_reply_then_the_current_state():
+def test_a_new_player_gets_a_room_assignment_then_the_current_state():
     orch = _orchestrator()
     conn = FakeConn()
-    asyncio.run(orch.register(conn, "alice"))
-    assert _types(conn) == [LoginReply, StateFrame]
+    asyncio.run(orch.join(conn, "alice"))
+    assert _types(conn) == [RoomAssigned, StateFrame]
+    assert conn.sent[0].room_id == "R1"
     assert conn.sent[0].color == "white"
 
 
@@ -76,7 +69,7 @@ def test_a_seated_player_may_move_their_own_colour_and_gets_an_ack():
     conn = FakeConn()
 
     async def scenario():
-        white = await orch.register(conn, "alice")
+        white = await orch.join(conn, "alice")
         await orch.handle(white, MoveCommand([6, 4], [5, 4]))   # a white pawn steps forward
 
     asyncio.run(scenario())
@@ -89,7 +82,7 @@ def test_moving_an_opponents_piece_is_refused_as_not_your_piece():
     conn = FakeConn()
 
     async def scenario():
-        white = await orch.register(conn, "alice")
+        white = await orch.join(conn, "alice")
         await orch.handle(white, MoveCommand([1, 4], [2, 4]))   # a BLACK pawn — not white's to move
 
     asyncio.run(scenario())
@@ -101,9 +94,9 @@ def test_a_spectator_command_is_refused():
     spectator_conn = FakeConn()
 
     async def scenario():
-        await orch.register(FakeConn(), "alice")               # white
-        await orch.register(FakeConn(), "bob")                 # black
-        viewer = await orch.register(spectator_conn, "carol")  # spectator
+        await orch.join(FakeConn(), "alice")               # white
+        await orch.join(FakeConn(), "bob")                 # black
+        viewer = await orch.join(spectator_conn, "carol")  # spectator
         await orch.handle(viewer, MoveCommand([6, 4], [5, 4]))
 
     asyncio.run(scenario())
@@ -115,8 +108,8 @@ def test_broadcast_state_reaches_every_session():
     a, b = FakeConn(), FakeConn()
 
     async def scenario():
-        await orch.register(a, "alice")
-        await orch.register(b, "bob")
+        await orch.join(a, "alice")
+        await orch.join(b, "bob")
         before_a, before_b = len(a.sent), len(b.sent)
         await orch.broadcast_state()
         return before_a, before_b
@@ -131,7 +124,7 @@ def test_bus_events_published_during_a_tick_are_forwarded_to_the_room():
     conn = FakeConn()
 
     async def scenario():
-        await orch.register(conn, "alice")
+        await orch.join(conn, "alice")
         orch.tick(1)              # the engine publishes GameStarted on its first advance
         await orch.flush_events()
 
@@ -140,18 +133,16 @@ def test_bus_events_published_during_a_tick_are_forwarded_to_the_room():
     assert any(e.kind == GameStarted.__name__ for e in events)
 
 
-# --- authentication (when an auth service is injected) -----------------------------------------
-def test_a_correct_password_seats_the_player_and_reports_their_elo():
-    orch = _orchestrator(auth_service=FakeAuth())
+def test_leave_removes_the_session_from_future_broadcasts():
+    orch = _orchestrator()
     conn = FakeConn()
-    session = asyncio.run(orch.register(conn, "alice", "right"))
-    assert session is not None and session.color == "white" and session.elo == 1234
-    assert isinstance(conn.sent[0], LoginReply) and conn.sent[0].elo == 1234
 
+    async def scenario():
+        session = await orch.join(conn, "alice")
+        await orch.leave(session)
+        before = len(conn.sent)
+        await orch.broadcast_state()
+        return before
 
-def test_a_wrong_password_is_rejected_and_the_player_is_not_seated():
-    orch = _orchestrator(auth_service=FakeAuth())
-    conn = FakeConn()
-    session = asyncio.run(orch.register(conn, "alice", "wrong"))
-    assert session is None
-    assert conn.sent == [ErrorFrame(UNAUTHENTICATED)]
+    before = asyncio.run(scenario())
+    assert len(conn.sent) == before   # nothing new arrived — the session is gone

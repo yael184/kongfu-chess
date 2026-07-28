@@ -18,6 +18,10 @@ UNAUTHENTICATED = "unauthenticated"      # a command arrived before a successful
 NOT_YOUR_PIECE = "not_your_piece"        # a player tried to move a piece that is not their color
 SPECTATOR = "spectator"                  # a read-only viewer tried to issue a command
 
+# Lobby / room problems.
+NO_SUCH_ROOM = "no_such_room"            # join asked for a room id that does not exist
+NOT_IN_A_ROOM = "not_in_a_room"          # a game command arrived before joining a room
+
 
 class ProtocolError(Exception):
     """A framing/authorization failure carrying a machine-readable `code` (one of the above)."""

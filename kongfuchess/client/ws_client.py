@@ -2,8 +2,9 @@
 """The client's socket side, run on a daemon thread with its own asyncio loop (the render thread owns
 the main thread and the blocking OpenCV loop, so the socket cannot share it).
 
-Inbound: each decoded frame is routed to the proxy (state / move-ack / legal reply) or the bus adapter
-(forwarded events). Outbound: `send` is called from the render thread and hops onto the socket loop
+Inbound: each decoded frame is routed to the proxy (state / move-ack / legal reply), the bus adapter
+(forwarded events), or the lobby client (login reply / room assigned / match timeout / error — the
+pre-game handshake). Outbound: `send` is called from the render thread and hops onto the socket loop
 via run_coroutine_threadsafe. The proxy's atomic state swap is what keeps the two threads consistent
 without locks.
 """
@@ -15,17 +16,20 @@ import websockets
 
 from kongfuchess.protocol import codec
 from kongfuchess.protocol.errors import ProtocolError
-from kongfuchess.protocol.messages import (EventFrame, LegalMovesReply, LoginReply, LoginRequest,
-                                           MoveAck, StateFrame)
+from kongfuchess.protocol.messages import (ErrorFrame, EventFrame, LegalMovesReply, LoginReply,
+                                           LoginRequest, MatchTimeout, MoveAck, RoomAssigned,
+                                           StateFrame)
 
 
 class WsClient:
-    def __init__(self, ws_url, username, password, proxy, bus_adapter, max_message_size, logger=None):
+    def __init__(self, ws_url, username, password, proxy, bus_adapter, lobby_client,
+                max_message_size, logger=None):
         self._url = ws_url
         self._username = username
         self._password = password
         self._proxy = proxy
         self._adapter = bus_adapter
+        self._lobby = lobby_client
         self._max = max_message_size
         self._log = logger or logging.getLogger(__name__)
         self._loop = None
@@ -36,7 +40,10 @@ class WsClient:
             MoveAck: lambda m: self._proxy.on_ack(m),
             LegalMovesReply: lambda m: self._proxy.on_legal_reply(m.cell, m.destinations),
             EventFrame: lambda m: self._adapter.handle(m),
-            LoginReply: self._on_login_reply,
+            LoginReply: self._lobby.on_login_reply,
+            RoomAssigned: self._lobby.on_room_assigned,
+            MatchTimeout: self._lobby.on_match_timeout,
+            ErrorFrame: self._lobby.on_error,
         }
 
     def start(self):
@@ -72,6 +79,3 @@ class WsClient:
         handler = self._routes.get(type(message))
         if handler is not None:
             handler(message)
-
-    def _on_login_reply(self, message):
-        self._log.info("logged in: %s", message.message)

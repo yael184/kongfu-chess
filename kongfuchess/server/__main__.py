@@ -1,9 +1,10 @@
 # server/__main__.py
 """Entry point for the authoritative WebSocket server (`python -m kongfuchess.server [board-file]`).
 
-With no board argument it serves the configured starting position. It only reads config, parses a
-board, sets up logging and hands off to the composition root, which builds the whole server. The
-first client to connect is seated White, the second Black, and any further clients are spectators.
+With no board argument it serves the configured starting position. It only reads config, validates
+the board text, sets up logging and hands off to the composition root, which builds the whole server.
+Every room (created via "Play", "Create room" or a match) starts fresh from this same board text — the
+Lobby seats the first two players in a room White and Black, and any further joiners are spectators.
 
 Like main.py/gui.py this is an entry point, not part of the server layer's internals — it is allowed
 to see the composition root and config (the layer-boundary test guards it separately).
@@ -23,13 +24,14 @@ def main(argv=None):
 
     board_arg = argv[0] if argv else None
     board_path = Path(board_arg) if board_arg else cfg.assets.default_board
+    board_text = board_path.read_text(encoding="utf-8")
     try:
-        board = app_factory.build_board_parser(cfg).parse(board_path.read_text(encoding="utf-8"))
+        app_factory.build_board_parser(cfg).parse(board_text)   # validate before serving any room
     except BoardParseError as error:
         print(f"ERROR {error.code}")
         sys.exit(0)
 
-    app_factory.build_server_app(board, cfg).run()
+    app_factory.build_server_app(board_text, cfg).run()
 
 
 if __name__ == "__main__":

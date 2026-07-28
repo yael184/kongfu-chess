@@ -1,7 +1,9 @@
 # server/game_orchestrator.py
-"""The authoritative game for one room: seats players, validates and applies commands through the
-engine, advances the clock, and broadcasts state + forwarded events. Transport-agnostic — it speaks
-to sessions (which own the sending), never to sockets, so it is driven in tests by fake connections.
+"""The authoritative game running inside one room: seats players, validates and applies commands
+through the engine, advances the clock, and broadcasts state + forwarded events. Transport-agnostic —
+it speaks to sessions (which own the sending), never to sockets, so it is driven in tests by fake
+connections. Authentication is not its concern (that is the Lobby's, once, before any room exists) —
+it only seats an already-identified player.
 
 The single-writer invariant that makes it lock-free: every engine call here (`request_move`,
 `request_jump`, `wait`) is synchronous and complete before any `await`, and the whole thing runs on
@@ -13,7 +15,7 @@ import logging
 from kongfuchess.protocol import codec
 from kongfuchess.protocol.errors import NOT_YOUR_PIECE, SPECTATOR
 from kongfuchess.protocol.messages import (ErrorFrame, JumpCommand, LegalMovesQuery, LegalMovesReply,
-                                           LoginReply, MoveAck, MoveCommand, StateFrame)
+                                           MoveAck, MoveCommand, RoomAssigned, StateFrame)
 from kongfuchess.server.session import Session
 
 # Seats in the order players fill them: the first to join is white, the second black, the rest watch.
@@ -21,9 +23,9 @@ _SEATS = ("white", "black")
 
 
 class GameOrchestrator:
-    def __init__(self, engine, bus, auth_service=None, logger=None):
+    def __init__(self, room_id, engine, bus, logger=None):
+        self._room_id = room_id
         self._engine = engine
-        self._auth = auth_service              # None => no authentication (username-only seating)
         self._sessions = []
         self._pending_events = []
         self._log = logger or logging.getLogger(__name__)
@@ -36,33 +38,23 @@ class GameOrchestrator:
             bus.subscribe(event_type, self._queue_event)
 
     # --- membership --------------------------------------------------------------------------
-    async def register(self, connection, username, password="") -> Session:
-        """Authenticate the player, then seat them (white, then black, then spectator), greet them
-        with their color + rating and the current state, and return their session. On a failed login
-        it sends an ErrorFrame and returns None (the caller drops the connection)."""
-        auth = self._auth.login_or_register(username, password) if self._auth is not None else None
-        if auth is not None and not auth.ok:
-            self._log.info("auth failed user=%s", username)
-            await connection.send(codec.encode(ErrorFrame(auth.reason)))
-            return None
-
+    async def join(self, connection, username, user_id=None, elo=None) -> Session:
+        """Seat an already-authenticated player (white, then black, then spectator), tell them their
+        room and color plus the current state, and return their session."""
         seated = sum(1 for s in self._sessions if not s.is_spectator)
         color = _SEATS[seated] if seated < len(_SEATS) else None
-        user_id = auth.user_id if auth is not None else None
-        elo = auth.elo if auth is not None else None
         session = Session(connection, username, color, user_id=user_id, elo=elo)
         self._sessions.append(session)
-        self._log.info("register user=%s session=%s seat=%s elo=%s", username, session.id,
-                       color or "spectator", elo)
-        await session.send(codec.encode(
-            LoginReply(color, f"seated as {color or 'spectator'}", elo)))
+        self._log.info("join room=%s user=%s session=%s seat=%s", self._room_id, username,
+                       session.id, color or "spectator")
+        await session.send(codec.encode(RoomAssigned(self._room_id, color)))
         await session.send(codec.encode(StateFrame(codec.build_state(self._engine))))
         return session
 
-    async def unregister(self, session):
+    async def leave(self, session):
         if session in self._sessions:
             self._sessions.remove(session)
-            self._log.info("unregister session=%s", session.id)
+            self._log.info("leave room=%s session=%s", self._room_id, session.id)
 
     # --- inbound commands (thin handlers: authorize -> one engine call -> reply) --------------
     async def handle(self, session, message):
