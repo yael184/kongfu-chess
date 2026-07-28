@@ -56,6 +56,18 @@ class GameOrchestrator:
             self._sessions.remove(session)
             self._log.info("leave room=%s session=%s", self._room_id, session.id)
 
+    def roster(self) -> dict:
+        """Who is seated right now: the username in each seat (None if still empty), plus how many
+        are watching. The one public window onto `_sessions` besides join/leave."""
+        seats = {color: None for color in _SEATS}
+        spectators = 0
+        for session in self._sessions:
+            if session.is_spectator:
+                spectators += 1
+            else:
+                seats[session.color] = session.username
+        return {**seats, "spectators": spectators}
+
     # --- inbound commands (thin handlers: authorize -> one engine call -> reply) --------------
     async def handle(self, session, message):
         handler = self._handlers.get(type(message))

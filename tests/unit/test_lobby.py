@@ -8,8 +8,9 @@ import asyncio
 from kongfuchess.protocol import codec
 from kongfuchess.protocol.errors import NO_SUCH_ROOM, NOT_IN_A_ROOM, UNAUTHENTICATED
 from kongfuchess.protocol.messages import (CancelRequest, CreateRoomRequest, ErrorFrame,
-                                           JoinRoomRequest, LoginReply, MatchTimeout, MoveCommand,
-                                           PlayRequest, RoomAssigned)
+                                           JoinRoomRequest, ListRoomsRequest, LoginReply,
+                                           MatchTimeout, MoveCommand, PlayRequest, RoomAssigned,
+                                           RoomsList)
 from kongfuchess.server.auth.auth_service import AuthResult
 from kongfuchess.server.lobby import Lobby
 from kongfuchess.server.matchmaking.matchmaker import Matchmaker
@@ -52,6 +53,11 @@ class FakeOrchestrator:
 
     async def leave(self, session):
         self.left.append(session)
+
+    def roster(self):
+        white = self.joined[0].username if self.joined else None
+        black = self.joined[1].username if len(self.joined) > 1 else None
+        return {"white": white, "black": black, "spectators": max(0, len(self.joined) - 2)}
 
     async def handle(self, session, message):
         self.handled.append((session, message))
@@ -146,6 +152,33 @@ def test_a_game_command_after_joining_is_routed_to_the_rooms_orchestrator():
     asyncio.run(lobby.handle(identity, move))
     _, handled_message = orchestrators[room_id].handled[-1]
     assert handled_message is move
+
+
+# --- listing rooms -------------------------------------------------------------------------------
+def test_list_rooms_reports_every_open_room_with_its_roster():
+    lobby, _ = _lobby()
+    alice_conn, bob_conn = FakeConnection(), FakeConnection()
+    alice = _login(lobby, alice_conn, "alice")
+    bob = _login(lobby, bob_conn, "bob")
+
+    async def scenario():
+        await lobby.handle(alice, CreateRoomRequest())
+        await lobby.handle(bob, CreateRoomRequest())
+        await lobby.handle(alice, ListRoomsRequest())
+
+    asyncio.run(scenario())
+    listing = [m for m in alice_conn.sent if isinstance(m, RoomsList)][-1]
+    assert len(listing.rooms) == 2
+    assert {"alice", "bob"} == {room["white"] for room in listing.rooms}
+
+
+def test_list_rooms_with_no_open_rooms_returns_an_empty_list():
+    lobby, _ = _lobby()
+    conn = FakeConnection()
+    identity = _login(lobby, conn, "alice")
+    asyncio.run(lobby.handle(identity, ListRoomsRequest()))
+    listing = [m for m in conn.sent if isinstance(m, RoomsList)][-1]
+    assert listing.rooms == []
 
 
 # --- matchmaking -------------------------------------------------------------------------------

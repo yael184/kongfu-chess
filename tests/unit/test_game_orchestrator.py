@@ -133,6 +133,24 @@ def test_bus_events_published_during_a_tick_are_forwarded_to_the_room():
     assert any(e.kind == GameStarted.__name__ for e in events)
 
 
+# --- roster (Branch: feat/room-list) -------------------------------------------------------------
+def test_roster_of_a_fresh_room_has_empty_seats():
+    orch = _orchestrator()
+    assert orch.roster() == {"white": None, "black": None, "spectators": 0}
+
+
+def test_roster_reports_seat_usernames_and_spectator_count():
+    orch = _orchestrator()
+
+    async def scenario():
+        await orch.join(FakeConn(), "alice")
+        await orch.join(FakeConn(), "bob")
+        await orch.join(FakeConn(), "carol")   # spectator
+
+    asyncio.run(scenario())
+    assert orch.roster() == {"white": "alice", "black": "bob", "spectators": 1}
+
+
 def test_leave_removes_the_session_from_future_broadcasts():
     orch = _orchestrator()
     conn = FakeConn()

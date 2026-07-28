@@ -12,7 +12,8 @@ from kongfuchess.protocol import codec
 from kongfuchess.protocol.errors import (BAD_VERSION, MALFORMED, MESSAGE_TOO_LARGE, ProtocolError,
                                          UNKNOWN_TYPE)
 from kongfuchess.protocol.messages import (ErrorFrame, JumpCommand, LegalMovesQuery, LegalMovesReply,
-                                           LoginReply, LoginRequest, MoveAck, MoveCommand)
+                                           ListRoomsRequest, LoginReply, LoginRequest, MoveAck,
+                                           MoveCommand, RoomsList)
 from kongfuchess.protocol.version import PROTOCOL_VERSION
 
 
@@ -27,6 +28,9 @@ from kongfuchess.protocol.version import PROTOCOL_VERSION
     MoveAck(True, "ok"),
     MoveAck(False, "piece_busy"),
     LegalMovesReply([0, 0], [[0, 1], [0, 2]]),
+    ListRoomsRequest(),
+    RoomsList([{"room_id": "ABC123", "white": "alice", "black": None, "spectators": 0}]),
+    RoomsList([]),
     ErrorFrame("not_your_piece"),
 ])
 def test_message_survives_a_round_trip(message):
